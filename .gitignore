@@ -4,4 +4,4 @@ dist/
 image/out/
 e2e/out/
 *.qcow2
-web/public/image
+web/public-dev/

@@ -82,6 +82,9 @@ impl Acme {
 
     /// The certificate in use from now on: the one kept, or none until one is obtained; a task obtains and renews it.
     pub fn start(self) -> Arc<Current> {
+        if let Err(e) = std::fs::create_dir_all(&self.dir) {
+            eprintln!("shulker-edge: TLS: {}: {e}", self.dir.display());
+        }
         let current = Arc::new(Current(RwLock::new(None)));
         if let Some((c, until)) = self.kept() {
             *current.0.write().unwrap() = Some(Arc::new(c));
