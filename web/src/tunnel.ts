@@ -6,6 +6,7 @@
 const HELLO = 0x01;
 const CLAIM = 0x02;
 const NAMES = 0x03;
+const RELEASE = 0x04;
 const OPEN = 0x10;
 const DATA = 0x11;
 const CREDIT = 0x12;
@@ -56,7 +57,7 @@ function short(s: string): Uint8Array {
   return out;
 }
 
-function join(parts: (Uint8Array | number[])[]): Uint8Array {
+function join(parts: (Uint8Array | number[])[]): Uint8Array<ArrayBuffer> {
   const n = parts.reduce((a, p) => a + p.length, 0);
   const out = new Uint8Array(n);
   let at = 0;
@@ -245,12 +246,17 @@ export class Tunnel {
     return answer;
   }
 
+  /** Hold `names` no more (their servers stopped): the edge answers their players "offline". */
+  release(names: string[]): void {
+    this.post(join([[RELEASE], [names.length], ...names.map(short)]));
+  }
+
   /** The address players type for `name`. */
   address(name: string): string {
     return `${name}.${this.domain}`;
   }
 
-  post(frame: Uint8Array): void {
+  post(frame: Uint8Array<ArrayBuffer>): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(frame);
   }
 

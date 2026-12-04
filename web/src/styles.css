@@ -1,0 +1,265 @@
+:root {
+  color-scheme: dark;
+  --bg: #15121a;
+  --panel: #1f1a26;
+  --line: #352c40;
+  --text: #ece6f2;
+  --muted: #a99db6;
+  --accent: #b07ce6;
+  --ok: #6bd18a;
+  --warn: #e6c46b;
+  --bad: #e66b7c;
+  font-family: system-ui, "Noto Sans JP", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #15121a;
+  font-weight: 600;
+}
+
+button.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+input,
+select {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+header h1 {
+  margin: 0;
+  font-size: 20px;
+  color: var(--accent);
+}
+
+.edge {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.edge.on {
+  color: var(--ok);
+}
+
+main {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  min-height: calc(100vh - 50px);
+}
+
+aside {
+  border-right: 1px solid var(--line);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.server {
+  display: grid;
+  text-align: left;
+  gap: 2px;
+}
+
+.server small {
+  color: var(--muted);
+}
+
+.server.selected {
+  border-color: var(--accent);
+}
+
+.add {
+  border-style: dashed;
+}
+
+section {
+  padding: 20px;
+  min-width: 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.create {
+  max-width: 420px;
+}
+
+.create label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.create label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+a {
+  color: var(--accent);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.phase {
+  font-size: 13px;
+  color: var(--warn);
+}
+
+.phase.running {
+  color: var(--ok);
+}
+
+.phase.stopped {
+  color: var(--muted);
+}
+
+.phase.failed {
+  color: var(--bad);
+}
+
+.address {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.address span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.address code {
+  font-size: 16px;
+  user-select: all;
+}
+
+.detail-text {
+  margin: 0;
+  color: var(--bad);
+  font-size: 14px;
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.console {
+  height: 460px;
+  background: #000;
+  border-radius: 8px;
+  padding: 6px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+header button {
+  font-size: 13px;
+  padding: 4px 10px;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.settings label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.title small {
+  color: var(--muted);
+}
+
+.players {
+  margin: 0;
+  font-size: 14px;
+}
+
+details summary {
+  cursor: pointer;
+  color: var(--muted);
+}

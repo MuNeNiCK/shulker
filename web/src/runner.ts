@@ -1,0 +1,240 @@
+// A server running in this tab: its machine (a Tidemark light machine on Shulker's image, its disk in OPFS over the
+// image read from its URL, its way out the edge's Wisp), its settings written through the guest agent, its console,
+// and its name held at the edge while it runs.
+
+import { type Machine, type TerminalLike, createMachine, opfs } from "@tidemarksh/sdk";
+import { createSignal } from "solid-js";
+
+import { CPUS, EDGE, HEAP_MIB, IMAGE, MEMORY_MIB } from "./config.ts";
+import type { Edge } from "./edge.ts";
+import { askStatus, type ServerStatus } from "./status.ts";
+import { type ServerConfig, saveServer } from "./store.ts";
+
+export type Phase = "stopped" | "booting" | "installing" | "starting" | "running" | "stopping" | "failed";
+
+/** What the console keeps for a terminal attached later. */
+const HISTORY_BYTES = 512 * 1024;
+
+const properties = (c: ServerConfig) =>
+  Object.entries({ motd: `${c.label} (Shulker)`, ...c.properties })
+    .map(([k, v]) => `${k}=${String(v).replace(/[\r\n]/g, " ")}`)
+    .join("\n") + "\n";
+
+/** How often the page asks a running server for its players. */
+const STATUS_MS = 10_000;
+
+export class Runner {
+  readonly phase = createSignal<Phase>("stopped");
+  /** why it failed, or what it does now */
+  readonly detail = createSignal("");
+  /** its players, while it runs */
+  readonly status = createSignal<ServerStatus | undefined>(undefined);
+  private polling: ReturnType<typeof setInterval> | undefined;
+  /** its name at the edge, once given */
+  readonly name: ReturnType<typeof createSignal<string | undefined>>;
+  config: ServerConfig;
+  private readonly edge: Edge;
+  private vm: Machine | undefined;
+  private history: Uint8Array[] = [];
+  private historyBytes = 0;
+  private screen: TerminalLike | undefined;
+  private input: ((data: string) => void) | undefined;
+  /** what the console said since the server was started, without colours */
+  private said = "";
+
+  constructor(config: ServerConfig, edge: Edge) {
+    this.config = config;
+    this.edge = edge;
+    this.name = createSignal(config.name);
+  }
+
+  private set(phase: Phase, detail = ""): void {
+    this.phase[1](phase);
+    this.detail[1](detail);
+  }
+
+  /** The console's output, to the terminal shown now and to the history. */
+  private output(data: Uint8Array): void {
+    this.history.push(data);
+    this.historyBytes += data.length;
+    while (this.historyBytes > HISTORY_BYTES && this.history.length > 1) this.historyBytes -= this.history.shift()!.length;
+    this.screen?.write(data);
+    this.said += new TextDecoder().decode(data).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+    if (this.said.length > 65536) this.said = this.said.slice(-32768);
+    const phase = this.phase[0]();
+    if (phase === "installing" && /\[shulker\] starting/.test(this.said)) this.set("starting");
+    if (phase === "starting" && /Done \(\d|Listening on \/|Server started\./.test(this.said)) void this.ready();
+    if (/\[shulker\] [^\n]*(?:no such|has no|does not match|unknown server kind|no build|no server)[^\n]*/.test(this.said) && phase !== "failed") {
+      const line = this.said.match(/\[shulker\] ([^\n]*)/g)?.at(-1) ?? "";
+      this.set("failed", line.replace("[shulker] ", ""));
+    }
+  }
+
+  /** Show the console in `terminal` (what it said so far first); returns a function that hides it. */
+  show(terminal: TerminalLike): () => void {
+    for (const piece of this.history) terminal.write(piece);
+    this.screen = terminal;
+    const typing = terminal.onData((data) => this.input?.(data));
+    return () => {
+      typing.dispose();
+      if (this.screen === terminal) this.screen = undefined;
+    };
+  }
+
+  async start(): Promise<void> {
+    const phase = this.phase[0]();
+    if (phase !== "stopped" && phase !== "failed") return;
+    this.set("booting");
+    this.said = "";
+    try {
+      if (!this.config.name) {
+        this.config = { ...this.config, name: await this.edge.newName() };
+        await saveServer(this.config);
+        this.name[1](this.config.name);
+      }
+      const vm = await createMachine({
+        kind: "x86_64-light",
+        cpus: CPUS,
+        memoryMib: MEMORY_MIB,
+        disks: [{ image: IMAGE, lazy: true, at: opfs(`shulker/servers/${this.config.id}/disk.qcow2`) }],
+        net: { relay: `${EDGE}/v1/wisp/` },
+      });
+      this.vm = vm;
+      // (the console through a terminal of the runner's own: kept for a terminal shown later)
+      vm.attachTerminal({
+        write: (data) => this.output(typeof data === "string" ? new TextEncoder().encode(data) : data),
+        onData: (listener) => {
+          this.input = listener;
+          return { dispose: () => (this.input = undefined) };
+        },
+      });
+      vm.on("state", (s) => {
+        if (s === "stopped" || s === "error") void this.gone(s === "error" ? "the machine stopped with an error" : "");
+      });
+      await vm.start();
+      await this.agent(vm);
+      const c = this.config;
+      await vm.writeFile(
+        "/etc/shulker/server.env",
+        `SHULKER_KIND=${c.kind}\nSHULKER_VERSION=${c.version}\nSHULKER_BUILD=${c.build}\nSHULKER_EULA=true\nSHULKER_HEAP_MB=${HEAP_MIB}\n`,
+      );
+      await vm.writeFile("/etc/shulker/server.properties", properties(c));
+      this.set("installing");
+      const r = await vm.exec("/bin/systemctl", ["start", "shulker"]);
+      if (r.code !== 0) throw new Error(new TextDecoder().decode(r.stderr) || "the server did not start");
+    } catch (e) {
+      this.set("failed", e instanceof Error ? e.message : String(e));
+      this.vm?.stop();
+    }
+  }
+
+  /** Wait until the guest agent answers. */
+  private async agent(vm: Machine): Promise<void> {
+    for (const until = Date.now() + 600_000; ; ) {
+      try {
+        await Promise.race([
+          vm.exec("/bin/true"),
+          new Promise((_, no) => setTimeout(() => no(new Error("slow")), 3000)),
+        ]);
+        return;
+      } catch {
+        if (Date.now() > until) throw new Error("the machine did not come up in 10 minutes");
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+  }
+
+  private async ready(): Promise<void> {
+    const vm = this.vm;
+    const name = this.config.name;
+    if (!vm || !name) return;
+    this.set("running");
+    clearInterval(this.polling);
+    const ask = () =>
+      askStatus(() => vm.port(25565).connect()).then(
+        (s) => this.status[1](s),
+        () => {},
+      );
+    void ask();
+    this.polling = setInterval(() => void ask(), STATUS_MS);
+    try {
+      await this.edge.hold(name, () => vm.port(25565).connect());
+    } catch (e) {
+      this.detail[1](e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** Stop the server as its own stop command does (the world saved), then the machine. */
+  async stop(): Promise<void> {
+    const vm = this.vm;
+    if (!vm || this.phase[0]() === "stopping") return;
+    this.set("stopping");
+    if (this.config.name) this.edge.release(this.config.name);
+    // (the power button: the guest stops the server, which saves its world, then powers off)
+    await vm.shutdown();
+  }
+
+  /** Its settings changed: kept, and used from its next start. */
+  async configure(properties: Record<string, string>): Promise<void> {
+    this.config = { ...this.config, properties };
+    await saveServer(this.config);
+  }
+
+  /** A line to its console, as if typed there. */
+  async command(line: string): Promise<void> {
+    await this.vm?.exec("/opt/shulker/bin/shulker-cmd", [line]);
+  }
+
+  /** Its world as a .tar.gz: saved first, written out while it runs. */
+  async exportWorld(): Promise<Blob> {
+    const vm = this.vm;
+    if (!vm || this.phase[0]() !== "running") throw new Error("the server is not running");
+    await this.command("save-off");
+    await this.command("save-all flush");
+    await new Promise((r) => setTimeout(r, 5000));
+    try {
+      const r = await vm.exec("/bin/sh", [
+        "-c",
+        "cd /srv/shulker && tar -czf /tmp/world.tgz $(ls -d world world_nether world_the_end 2>/dev/null)",
+      ]);
+      if (r.code !== 0) throw new Error(new TextDecoder().decode(r.stderr) || "tar failed");
+      const bytes = await vm.readFile("/tmp/world.tgz");
+      await vm.exec("/bin/rm", ["-f", "/tmp/world.tgz"]);
+      return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/gzip" });
+    } finally {
+      await this.command("save-on");
+    }
+  }
+
+  /** Put the world in `file` (a .tar.gz `exportWorld` made) in place of the server's: the server is stopped while
+   *  it is, and started again. */
+  async importWorld(file: Blob): Promise<void> {
+    const vm = this.vm;
+    if (!vm || this.phase[0]() !== "running") throw new Error("the server is not running");
+    await vm.writeFile("/tmp/world.tgz", new Uint8Array(await file.arrayBuffer()));
+    this.set("stopping", "ワールドを入れ替えています");
+    if (this.config.name) this.edge.release(this.config.name);
+    clearInterval(this.polling);
+    const r = await vm.exec("/bin/sh", [
+      "-c",
+      "systemctl stop shulker && cd /srv/shulker && rm -rf world world_nether world_the_end && tar -xzf /tmp/world.tgz && chown -R minecraft:minecraft /srv/shulker && rm -f /tmp/world.tgz",
+    ]);
+    if (r.code !== 0) {
+      this.set("failed", new TextDecoder().decode(r.stderr) || "the world could not be put in place");
+      return;
+    }
+    this.said = "";
+    this.set("installing");
+    await vm.exec("/bin/systemctl", ["start", "shulker"]);
+  }
+
+  private async gone(why: string): Promise<void> {
+    clearInterval(this.polling);
+    this.status[1](undefined);
+    if (this.config.name) this.edge.release(this.config.name);
+    this.vm?.dispose();
+    this.vm = undefined;
+    this.input = undefined;
+    this.set(why ? "failed" : "stopped", why);
+  }
+}
