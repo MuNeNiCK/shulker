@@ -64,13 +64,21 @@ try {
   result.pagePlayers = await ui.players();
   result.join = await joining;
   say(`joined through the edge: ${JSON.stringify(result.join)}; the page said "${result.pagePlayers}"`);
+  result.firstSeenAs = ((await ui.said()).match(/shulker_bot\[\/([^\]]+)\]/) ?? [])[1];
   await ui.stop();
   result.offline = (await status({ host: "127.0.0.1", port: JAVA, address })).description?.text;
-  say(`stopped; the edge says: ${result.offline}`);
+  say(`stopped; the edge says: ${result.offline}; the server saw the bot at ${result.firstSeenAs}`);
+  // the second start: the server reads the players' addresses (PROXY protocol) from now on
+  await ui.start();
+  result.secondReady = await ui.running();
+  result.secondJoin = await join({ host: "127.0.0.1", port: JAVA, fakeHost: address, version });
+  result.secondSeenAs = ((await ui.said()).match(/shulker_bot\[\/([^\]]+)\]/) ?? [])[1];
+  say(`second start: ready ${result.secondReady} s, joined ${JSON.stringify(result.secondJoin)}, seen at ${result.secondSeenAs}`);
+  await ui.stop();
   await ui.remove();
 } catch (e) {
   result.error = String(e?.stack ?? e);
-  await page.screenshot({ path: `/tmp/shulker-browser.png` }).catch(() => {});
+  await page.screenshot({ path: `${process.env.TMPDIR ?? "/tmp"}/shulker-browser.png` }).catch(() => {});
 }
 result.pageLog = pageLog.slice(-20);
 result.edgeLog = edgeLog.join("").split("\n").slice(-10);

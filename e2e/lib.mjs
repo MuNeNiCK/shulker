@@ -24,7 +24,7 @@ export async function makeServer({ label, kind, version, build = "latest", net, 
     kind: "x86_64-light",
     cpus: Number(process.env.CPUS ?? 4),
     memoryMib: Number(process.env.MEM ?? 4096),
-    disks: [{ image: `${root}image/out/shulker-x86_64.qcow2`, at: file(`${out}/disk.qcow2`) }],
+    disks: [{ image: process.env.IMAGE ?? `${root}image/out/shulker-x86_64.qcow2`, at: file(`${out}/disk.qcow2`) }],
     ...(net !== undefined ? { net } : {}),
   });
   const s = { vm, out, text: "" };
@@ -213,6 +213,10 @@ export function host(page, url) {
       }
     },
     address: async () => (await page.getByTestId("address").innerText()).trim(),
+    /** Start the shown server again (it is stopped). */
+    start: () => page.getByTestId("play-button").click(),
+    /** What the shown server's console said (a development build). */
+    said: () => page.evaluate(() => window.shulker.runners()[0].said),
     players: () => page.getByTestId("players").innerText().catch(() => ""),
     async stop() {
       await page.getByTestId("play-button").click();
