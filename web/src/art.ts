@@ -152,3 +152,47 @@ export const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"
 <rect x="7" y="8" width="2" height="2" fill="#f0d0ff"/>
 <rect x="1" y="14" width="14" height="1" fill="#4a2466"/>
 </svg>`;
+
+/** The rail's icons, 12 pixels, as SVG: a book (the tutorial) and a gear (the settings). */
+const pixels = (rows: string[], colors: Record<string, string>) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" shape-rendering="crispEdges">${rows
+    .flatMap((row, y) =>
+      [...row].map((ch, x) => (colors[ch] ? `<rect x="${x}" y="${y}" width="1" height="1" fill="${colors[ch]}"/>` : "")),
+    )
+    .join("")}</svg>`;
+
+export const BOOK = pixels(
+  [
+    "............",
+    ".bbbbbbbbbb.",
+    ".bppppppppb.",
+    ".bpwwwwwwpb.",
+    ".bppppppppb.",
+    ".bpwwwwwppb.",
+    ".bppppppppb.",
+    ".bpwwwwwwpb.",
+    ".bppppppppb.",
+    ".bbbbbbbbbb.",
+    ".ggggggggg..",
+    "............",
+  ],
+  { b: "#5a3a1e", p: "#8b5a2b", w: "#e8d8b0", g: "#3a2410" },
+);
+
+export const GEAR = pixels(
+  [
+    "............",
+    ".....gg.....",
+    "..g.gggg.g..",
+    "...gggggg...",
+    "..gggddggg..",
+    ".gggd..dggg.",
+    ".gggd..dggg.",
+    "..gggddggg..",
+    "...gggggg...",
+    "..g.gggg.g..",
+    ".....gg.....",
+    "............",
+  ],
+  { g: "#b8b8b8", d: "#6a6a6a" },
+);

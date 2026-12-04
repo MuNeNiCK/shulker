@@ -7,7 +7,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 
-import { LOGO, blockIcon, drawLandscape } from "./art.ts";
+import { BOOK, GEAR, LOGO, blockIcon, drawLandscape } from "./art.ts";
 import { Edge } from "./edge.ts";
 import { LANGS, lang, setLang, t } from "./i18n.ts";
 import { type Phase, Runner } from "./runner.ts";
@@ -642,7 +642,7 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
           <span>{t("nav.servers")}</span>
         </a>
         <a class={["rail-item", { on: section() === "tutorial" }]} href="#/tutorial">
-          <span class="rail-icon">?</span>
+          <span class="rail-icon" innerHTML={BOOK} />
           <span>{t("nav.tutorial")}</span>
         </a>
         <span class="spacer" />
@@ -656,7 +656,7 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
           </For>
         </div>
         <a class={["rail-item", { on: section() === "settings" }]} href="#/settings">
-          <span class="rail-icon">⚙︎</span>
+          <span class="rail-icon" innerHTML={GEAR} />
           <span>{t("nav.settings")}</span>
         </a>
       </nav>
