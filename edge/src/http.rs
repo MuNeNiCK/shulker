@@ -1,5 +1,5 @@
-//! The edge's HTTP side, behind a proxy that handles TLS: the tabs' tunnels (`/v1/host`), the servers' way out
-//! (`/v1/wisp/`), and `/healthz`. A WebSocket from a page of another site is refused (a request without an Origin is
+//! The edge's HTTP side, over its own TLS (`tls`) or behind a proxy that handles it: the tabs' tunnels (`/v1/host`),
+//! the servers' way out (`/v1/wisp/`), and `/healthz`. A WebSocket from a page of another site is refused (a request without an Origin is
 //! not a browser's, and is served: the origin is no defence by itself).
 
 use std::io;
@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http;
@@ -72,13 +72,26 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Replay<S> {
     }
 }
 
-pub async fn serve(listener: TcpListener, state: Arc<State>) -> io::Result<()> {
+/// Serve `listener`'s connections, over TLS if `tls` is given.
+pub async fn serve(
+    listener: TcpListener,
+    tls: Option<tokio_rustls::TlsAcceptor>,
+    state: Arc<State>,
+) -> io::Result<()> {
     loop {
         let (tcp, peer) = listener.accept().await?;
-        let state = state.clone();
+        let (state, tls) = (state.clone(), tls.clone());
         tokio::spawn(async move {
             let _ = tcp.set_nodelay(true);
-            if let Err(e) = request(tcp, peer, state.clone()).await
+            let r = match tls {
+                Some(acceptor) => match timeout(WAIT, acceptor.accept(tcp)).await {
+                    Ok(Ok(stream)) => request(stream, peer, state.clone()).await,
+                    Ok(Err(e)) => Err(io::Error::other(format!("TLS: {e}"))),
+                    Err(_) => Err(io::Error::other("TLS: no handshake in time")),
+                },
+                None => request(tcp, peer, state.clone()).await,
+            };
+            if let Err(e) = r
                 && state.verbose
             {
                 eprintln!("[edge] http {peer}: {e}");
@@ -88,7 +101,7 @@ pub async fn serve(listener: TcpListener, state: Arc<State>) -> io::Result<()> {
 }
 
 /// The request's head (up to its blank line) and what was read with it.
-async fn head(tcp: &mut TcpStream) -> io::Result<(Vec<u8>, usize)> {
+async fn head<S: AsyncRead + Unpin>(tcp: &mut S) -> io::Result<(Vec<u8>, usize)> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 2048];
     loop {
@@ -106,7 +119,7 @@ async fn head(tcp: &mut TcpStream) -> io::Result<(Vec<u8>, usize)> {
     }
 }
 
-async fn plain(tcp: &mut TcpStream, status: &str, body: &str) -> io::Result<()> {
+async fn plain<S: AsyncWrite + Unpin>(tcp: &mut S, status: &str, body: &str) -> io::Result<()> {
     let text = format!(
         "HTTP/1.1 {status}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
@@ -115,7 +128,11 @@ async fn plain(tcp: &mut TcpStream, status: &str, body: &str) -> io::Result<()> 
     tcp.shutdown().await
 }
 
-async fn request(mut tcp: TcpStream, peer: SocketAddr, state: Arc<State>) -> io::Result<()> {
+async fn request<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    mut tcp: S,
+    peer: SocketAddr,
+    state: Arc<State>,
+) -> io::Result<()> {
     let (buf, end) = timeout(WAIT, head(&mut tcp))
         .await
         .map_err(|_| io::Error::other("no request in time"))??;
