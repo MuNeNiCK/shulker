@@ -18,6 +18,8 @@
 | 規模 | 同時 10,000人のオーダー |
 | アドレス | `<ランダムな名前>.shulker.munenick.me`。同じサーバーならずっと同じ名前。自分のドメインや SRV は扱わない |
 | edge | 1 台（mNi）。サーバーから外への通信（Wisp）も edge が受け持つ |
+| edge の TLS | edge 自身が持つ（`edge.shulker.munenick.me` の証明書を Let's Encrypt から取り、自分で更新する）。2026-12-04 決定 |
+| GitHub | public（github.com/MuNeNiCK/shulker、edge のイメージは ghcr.io/munenick/shulker-edge）。2026-12-04 決定 |
 | Bedrock | Java 版と同じアドレスで入れる。サーバー一覧の状態の表示は共通になる |
 
 Tidemark 側で必要だったもの：タブからゲストの UDP ポートへの口（`port(n).udp()`）と、中継が切れてもタブからゲストへの TCP 接続が切れない修正。どちらも Tidemark 0.1.1（2026-12-04、npm）に入った。
@@ -44,6 +46,8 @@ Tidemark 側で必要だったもの：タブからゲストの UDP ポートへ
    │ DNS: *.shulker.munenick.me → edge
    ▼
 edge（mNi、公開 IP）
+   ├─ :80/tcp      Let's Encrypt の HTTP-01 の答え（edge 自身の証明書のため）
+   ├─ :443/tcp     TLS（edge 自身）。下の /v1/host と /v1/wisp
    ├─ :25565/tcp   Java 版：ハンドシェイクのホスト名で振り分け
    ├─ :19132/udp   Bedrock 版：RakNet を受け持ち、Login のアドレスで振り分け
    ├─ /v1/host     タブとのトンネル（WSS。1 本で全サーバー分）
@@ -107,10 +111,11 @@ edge（mNi、公開 IP）
 ## 6. DNS と名前の台帳
 
 - Cloudflare（munenick.me の DNS）に置くのは 2 件だけ。
-  - `shulker.munenick.me`：Web アプリ（Cloudflare Pages）
-  - `*.shulker.munenick.me`：edge の IP（mNi）
+  - `shulker.munenick.me`：Web アプリ（Cloudflare Pages。CNAME）
+  - `*.shulker.munenick.me`：edge の IP（mNi のロードバランサー、160.236.116.22）。edge 自身の名前 `edge.shulker.munenick.me` もこれで引ける
 - サーバーの名前が増えても、DNS のレコードは増えない。
-- 名前の台帳（名前 → 持ち主の公開鍵、最後に使われた時刻）は edge が持ち、mNi のディスクに保存する。
+- edge の証明書は HTTP-01 で取る：Let's Encrypt が `edge.shulker.munenick.me` の 80 番に来るのに、edge が自分で答える。DNS を書き換える鍵を edge に持たせなくてよい。
+- 名前の台帳（名前 → 持ち主の公開鍵、最後に使われた時刻）は edge が持ち、mNi のボリュームに保存する。
 
 ## 7. 安全と上限
 
@@ -143,6 +148,27 @@ edge（mNi、公開 IP）
 - prepared machine（起動済みで止めた状態から再開する）：CPU 数・メモリ量・MAC が固定され、Tidemark のモジュールの版ごとに作り直しが要る。8.2 のイメージで起動にかかる時間を測ってから、使うか決める。
 
 効果は、作った後に実験と同じ条件で測って設計書に書く。
+
+### 8.4 測った結果（2026-12-04）
+
+条件：この PC（32 コア）の Node.js、x86_64-light、4 CPU、4 GiB、ヒープ 2 GiB。ブラウザはヘッドレスの Chromium 155。
+
+| 項目 | 実験（cloud image＋cloud-init＋apt） | Shulker のイメージ |
+|---|---|---|
+| ゲストのエージェントが答えるまで | 56〜61 秒 | 8.2〜8.8 秒（Node.js）、11〜19 秒（ブラウザ、手元のサーバーから）、40 秒（ブラウザ、公開のサイトから） |
+| Java とサーバー本体の導入 | 29〜31 秒（apt で JDK、curl で jar） | 3.5〜6 秒（JRE はイメージの中） |
+| イメージの大きさ | Debian の cloud image ＋ apt で取る JDK | 300 MB（JRE 4 つ込み。読まれた分だけ取る） |
+
+サーバーの起動（Paper 26.1.2、`Done` までの秒数。1 回目はワールドを作る）：
+
+| | 1 回目 | 2 回目 |
+|---|---|---|
+| AOT キャッシュなし | 277 秒 | 141 秒 |
+| AOT キャッシュあり（1 回目の停止で書く。181 MB） | 263 秒 | 95 秒 |
+
+Fabric 26.1.2：1 回目 62 秒、2 回目 7 秒（AOT キャッシュ 118 MB）。ただし 2 回目は、Fabric が自分の起動を始める前の段階で約 90 秒かかっていて、まだ原因を調べていない。
+
+参加：bot が参加してから出現するまで 17〜146 秒（サーバーがチャンクを作る量による）、ping 6〜41 ms（edge 経由を含む）。
 
 ## 9. サーバーの種類
 
@@ -180,8 +206,8 @@ edge（mNi、公開 IP）
 
 | もの | 置き場所 | 費用 |
 |---|---|---|
-| Web アプリ | `shulker.munenick.me`、Cloudflare Pages | 無料 |
-| ディスクのイメージ、prepared machine | Cloudflare R2（Range と CORS が使える。外への転送は無料） | 保存 10 GB まで無料 |
+| Web アプリ | `shulker.munenick.me`、Cloudflare Pages（プロジェクト `shulker`） | 無料 |
+| ディスクのイメージ、prepared machine | Cloudflare R2（バケット `shulker-images`）。Web アプリ自身の `/image/<名前>` で配る（Pages Functions。HEAD と Range）ので、別の名前も CORS も要らない。名前に版を入れ、同じ名前で中身を変えない | 保存 10 GB まで無料 |
 | Tidemark のモジュールとカーネル | jsDelivr（SDK の既定） | 無料 |
 | edge と名前の台帳 | mNi（自宅） | 回線の容量 |
 
@@ -204,6 +230,13 @@ e2e/       試験（Node.js の SDK と mineflayer、ブラウザは Playwright�
 5. Bedrock（edge とタブの RakNet、BDS、Geyser）
 6. prepared machine を使うかの判断（8.3）
 
-## 15. すでにあるもの
+## 15. 進み具合（2026-12-04）
 
-了承の前に書いた下書きが `image/rootfs/` にある（導入 `shulker-install`、起動 `shulker-run`、コンソール `shulker-cmd`、`shulker.service`）。この設計に合わせて見直してから使う。
+| 段 | 状態 |
+|---|---|
+| 1. 共通のイメージ、Node.js での計測 | 済み（8.4） |
+| 2. edge、Web アプリの最小、bot での参加 | 済み（e2e/edge.mjs、e2e/browser.mjs） |
+| 3. Web アプリの残り、名前の永続と鍵、mNi への設置、DNS 2 件 | 済み：設定、プレイヤー数、ワールドの書き出しと取り込み、鍵の書き出しと読み込み、mNi、Pages、R2、DNS |
+| 4. マルチサーバーとプロキシ | まだ |
+| 5. Bedrock | まだ |
+| 6. prepared を使うかの判断 | まだ |
