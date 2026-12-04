@@ -1,0 +1,11 @@
+[Unit]
+Description=Shulker: Bedrock players' connections, from the page to the server
+# (started by shulker-run for a server Bedrock players join; stopped with it)
+PartOf=shulker.service
+
+[Service]
+Type=exec
+ExecStart=/opt/shulker/bin/shulker-bedrock-relay 0.0.0.0:19133 127.0.0.1:19132
+DynamicUser=yes
+Restart=on-failure
+RestartSec=1

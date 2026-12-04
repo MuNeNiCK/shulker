@@ -1,0 +1,16 @@
+[package]
+name = "shulker-bedrock-relay"
+description = "In Shulker's guest: Bedrock players' batches, from the edge through the page, to the server's RakNet."
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+rust-raknet = "1.4"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time", "io-util"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

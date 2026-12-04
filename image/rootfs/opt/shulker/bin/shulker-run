@@ -22,11 +22,8 @@ as_server env HOME="$SRV" /opt/shulker/bin/shulker-install
 # shellcheck disable=SC1091
 . "$STATE/launch.env"
 
-proxy=false
-case "$KIND" in velocity | bungeecord) proxy=true ;; esac
-
 # server.properties: the page's keys over the server's own file, the rest of which stays as the server wrote it
-if [ -f /etc/shulker/server.properties ] && ! $proxy; then
+if [ -f /etc/shulker/server.properties ]; then
   touch server.properties
   awk 'function key(l) { return substr(l, 1, index(l, "=") - 1) }
        NR == FNR { if ($0 !~ /^#/ && index($0, "=")) { k = key($0); want[k] = $0; order[++n] = k } next }
@@ -37,10 +34,43 @@ if [ -f /etc/shulker/server.properties ] && ! $proxy; then
   mv server.properties.new server.properties
   chown minecraft:minecraft server.properties
 fi
-if [ "${SHULKER_EULA:-false}" = true ] && ! $proxy && [ "$KIND" != bedrock ]; then
+# Bedrock Dedicated Server: RakNet (Shulker's relay speaks it; the server's default is NetherNet), on its usual port,
+# not looking for LAN players
+if [ "$KIND" = bedrock ] && [ -f server.properties ]; then
+  sed -i -e 's/^transport=.*/transport=raknet/' -e 's/^server-port=.*/server-port=19132/' \
+    -e 's/^enable-lan-visibility=.*/enable-lan-visibility=false/' server.properties
+fi
+if [ "${SHULKER_EULA:-false}" = true ] && [ "$KIND" != bedrock ]; then
   echo "eula=true" >eula.txt
   chown minecraft:minecraft eula.txt
 fi
+
+# Players' addresses: the page puts a PROXY protocol (v2) header before each player's connection when the server reads
+# it, which Paper and its forks do (config/paper-global.yml, Minecraft 1.19 and later). The file is the server's own,
+# written at its first start: from the second, the switch is set before it starts. /run/shulker/proxy-protocol says
+# whether it is on for this run (the page reads it).
+rm -f /run/shulker/proxy-protocol
+modern_paper() {
+  case "$SHULKER_INSTALLED_VERSION" in
+    1.*) [ "$(cut -d. -f2 <<<"$SHULKER_INSTALLED_VERSION")" -ge 19 ] ;;
+    *) true ;;
+  esac
+}
+case "$KIND" in
+  paper | folia | purpur)
+    if modern_paper && [ -f config/paper-global.yml ]; then
+      if [ "${SHULKER_PROXY_PROTOCOL:-false}" = true ]; then
+        sed -i 's/^  proxy-protocol: false$/  proxy-protocol: true/' config/paper-global.yml
+      else
+        sed -i 's/^  proxy-protocol: true$/  proxy-protocol: false/' config/paper-global.yml
+      fi
+      grep -q '^  proxy-protocol: true$' config/paper-global.yml && echo on >/run/shulker/proxy-protocol
+    fi
+    ;;
+esac
+
+# Bedrock players come through Shulker's relay (the page carries their batches to it)
+case "$KIND" in bedrock) systemctl start --no-block shulker-bedrock-relay.service ;; esac
 
 if [ -n "$SHULKER_NATIVE" ]; then
   cmd=(env LD_LIBRARY_PATH="$SRV" "$SHULKER_NATIVE")
@@ -71,8 +101,6 @@ else
   flags+=(${SHULKER_JVM_ARGS:-})
   if [ -n "$SHULKER_ARGS_FILE" ]; then
     cmd=("$java" "${flags[@]}" @"$SHULKER_ARGS_FILE" nogui)
-  elif $proxy; then
-    cmd=("$java" "${flags[@]}" -jar "$SHULKER_JAR")
   else
     cmd=("$java" "${flags[@]}" -jar "$SHULKER_JAR" nogui)
   fi

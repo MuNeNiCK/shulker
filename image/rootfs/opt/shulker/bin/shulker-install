@@ -1,8 +1,8 @@
 #!/bin/bash
 # shulker-install: puts the server software that /etc/shulker/server.env names into /srv/shulker, once.
 #
-#   SHULKER_KIND     vanilla | paper | purpur | folia | fabric | quilt | forge | neoforge | velocity | bungeecord | bedrock
-#   SHULKER_VERSION  the Minecraft version (a proxy's own version for velocity; "latest" for the newest)
+#   SHULKER_KIND     vanilla | paper | purpur | folia | fabric | quilt | forge | neoforge | bedrock
+#   SHULKER_VERSION  the Minecraft version ("latest" for the newest)
 #   SHULKER_BUILD    the build or loader version (Paper's build, Fabric's loader, Forge's version...), or "latest"
 #   SHULKER_JAVA     auto | 8 | 17 | 21 | 25
 #
@@ -15,6 +15,8 @@ SRV=/srv/shulker
 STATE=$SRV/.shulker
 CACHE=/var/cache/shulker
 UA="shulker/0.1 (+https://github.com/MuNeNICK/shulker)"
+# (minecraft.net resets the downloads of a program that does not look like a browser)
+BROWSER_UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 # shellcheck disable=SC1091
 [ -f /etc/shulker/server.env ] && . /etc/shulker/server.env
 KIND=${SHULKER_KIND:-paper}
@@ -64,7 +66,7 @@ mc_json() {
 }
 mc_java() { mc_json "$1" | jq -r '.javaVersion.majorVersion // 8'; }
 
-# PaperMC's downloads service (Paper, Folia, Velocity).
+# PaperMC's downloads service (Paper, Folia).
 FILL=https://fill.papermc.io/v3/projects
 fill_version() { # project version -> version (latest: the newest stable)
   if [ "$2" = latest ]; then
@@ -82,8 +84,7 @@ fi
 say "installing $KIND $VERSION (build: $BUILD)"
 # (what an earlier install left that would start instead: launchers and libraries; the world and configuration stay)
 rm -rf "$STATE/launch.env" "$STATE"/jvm.* libraries versions .fabric run.sh run.bat user_jvm_args.txt \
-  server.jar fabric-server.jar quilt-server-launch.jar forge-*.jar neoforge-*.jar paper.jar purpur.jar folia.jar \
-  velocity.jar BungeeCord.jar
+  server.jar fabric-server.jar quilt-server-launch.jar forge-*.jar neoforge-*.jar paper.jar purpur.jar folia.jar
 
 case "$KIND" in
   vanilla)
@@ -95,7 +96,7 @@ case "$KIND" in
     JAVA=$(java_for "$(jq -r '.javaVersion.majorVersion // 8' <<<"$json")")
     JAR=server.jar
     ;;
-  paper | folia | velocity)
+  paper | folia)
     VERSION=$(fill_version "$KIND" "$VERSION")
     b=$BUILD; [ "$b" = latest ] && b=latest
     build=$(get "$FILL/$KIND/versions/$VERSION/builds/$b") || die "$KIND $VERSION: no build $BUILD"
@@ -103,7 +104,6 @@ case "$KIND" in
       "$(jq -r '.downloads["server:default"].checksums.sha256' <<<"$build")"
     JAVA=$(java_for "$(get "$FILL/$KIND/versions/$VERSION" | jq -r '.version.java.version.minimum // 21')")
     JAR=$KIND.jar
-    [ "$KIND" = velocity ] && STOP=shutdown
     ;;
   purpur)
     VERSION=$(mc_resolve "$VERSION")
@@ -176,12 +176,6 @@ case "$KIND" in
     ARGS_FILE="libraries/net/neoforged/neoforge/$nv/unix_args.txt"
     BUILD=$nv
     ;;
-  bungeecord)
-    fetch https://ci.md-5.net/job/BungeeCord/lastSuccessfulBuild/artifact/bootstrap/target/BungeeCord.jar BungeeCord.jar
-    JAVA=21
-    JAR=BungeeCord.jar
-    STOP=end
-    ;;
   bedrock)
     if [ "$VERSION" = latest ]; then
       url=$(get https://net-secondary.web.minecraft-services.net/api/v1.0/download/links |
@@ -190,7 +184,9 @@ case "$KIND" in
       url="https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-$VERSION.zip"
     fi
     [ -n "$url" ] || die "no Bedrock server to download"
+    ua=$UA; UA=$BROWSER_UA
     fetch "$url" "$STATE/bedrock.zip"
+    UA=$ua
     # (the server's own files are replaced; its settings, lists and worlds stay)
     keep=(server.properties allowlist.json permissions.json)
     for f in "${keep[@]}"; do [ -f "$f" ] && cp "$f" "$STATE/$f.keep"; done

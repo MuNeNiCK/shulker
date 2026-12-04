@@ -5,6 +5,13 @@
 # run it on the machine's console). No cloud-init and no apt at boot: the page reads the disk from its URL as the
 # guest reads it, so a server fetches only the JRE it runs on. Built by image/build.sh.
 
+# Shulker's relay for Bedrock players (relay/), built for the guest
+FROM rust:1-trixie AS relay
+WORKDIR /src
+COPY relay/Cargo.toml relay/Cargo.lock ./
+COPY relay/src ./src
+RUN cargo build --release --locked
+
 FROM debian:trixie AS system
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -34,6 +41,7 @@ RUN useradd -r -m -d /srv/shulker -s /usr/sbin/nologin minecraft \
  && install -d -o minecraft -g minecraft /var/cache/shulker \
  && install -d /etc/shulker
 COPY rootfs/ /
+COPY --from=relay /src/target/release/shulker-bedrock-relay /opt/shulker/bin/
 RUN chmod 0755 /opt/shulker/bin/*
 
 COPY <<EOF /etc/systemd/network/80-dhcp.network
