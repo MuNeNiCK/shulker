@@ -1,0 +1,7 @@
+{
+  "name": "shulker",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@11.27.0"
+}

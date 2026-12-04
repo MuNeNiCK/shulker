@@ -1,0 +1,9 @@
+{
+  "name": "@shulker/e2e",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tidemarksh/sdk": "0.1.1",
+    "mineflayer": "4.39.0"
+  }
+}

@@ -1,0 +1,7 @@
+packages:
+  - "e2e"
+  - "web"
+
+# Tidemark's packages are ours: taken as soon as they are published
+minimumReleaseAgeExclude:
+  - "@tidemarksh/*"
