@@ -1,0 +1,91 @@
+#!/bin/bash
+# shulker-run: the server that /etc/shulker/server.env names, in the foreground. Installs it first if it is not yet
+# (shulker-install), applies the page's settings (server.properties, the EULA), and runs it with its console on the
+# machine's console (hvc0): what it prints is the page's terminal, and a line typed there goes to it through a FIFO,
+# which shulker-cmd also writes to. Run by shulker.service.
+set -euo pipefail
+
+SRV=/srv/shulker
+STATE=$SRV/.shulker
+FIFO=/run/shulker/console
+# shellcheck disable=SC1091
+. /etc/shulker/server.env
+KIND=${SHULKER_KIND:-paper}
+
+as_server() { setpriv --reuid=minecraft --regid=minecraft --init-groups -- "$@"; }
+
+mkdir -p "$SRV" "$STATE" /run/shulker
+# (files the page wrote through the guest agent are root's)
+find "$SRV" -xdev \! -user minecraft -exec chown minecraft:minecraft {} + 2>/dev/null || true
+cd "$SRV"
+as_server env HOME="$SRV" /opt/shulker/bin/shulker-install
+# shellcheck disable=SC1091
+. "$STATE/launch.env"
+
+proxy=false
+case "$KIND" in velocity | bungeecord) proxy=true ;; esac
+
+# server.properties: the page's keys over the server's own file, the rest of which stays as the server wrote it
+if [ -f /etc/shulker/server.properties ] && ! $proxy; then
+  touch server.properties
+  awk 'function key(l) { return substr(l, 1, index(l, "=") - 1) }
+       NR == FNR { if ($0 !~ /^#/ && index($0, "=")) { k = key($0); want[k] = $0; order[++n] = k } next }
+       $0 !~ /^#/ && index($0, "=") && (key($0) in want) { print want[key($0)]; done[key($0)] = 1; next }
+       { print }
+       END { for (i = 1; i <= n; i++) if (!(order[i] in done)) print want[order[i]] }' \
+    /etc/shulker/server.properties server.properties >server.properties.new
+  mv server.properties.new server.properties
+  chown minecraft:minecraft server.properties
+fi
+if [ "${SHULKER_EULA:-false}" = true ] && ! $proxy && [ "$KIND" != bedrock ]; then
+  echo "eula=true" >eula.txt
+  chown minecraft:minecraft eula.txt
+fi
+
+if [ -n "$SHULKER_NATIVE" ]; then
+  cmd=(env LD_LIBRARY_PATH="$SRV" "$SHULKER_NATIVE")
+else
+  java=/opt/java/$SHULKER_JAVA_MAJOR/bin/java
+  heap=${SHULKER_HEAP_MB:-1536}
+  # A small heap to start with, grown as needed (no AlwaysPreTouch: memory the server never used stays untouched, and
+  # a saved machine stays small)
+  flags=(-Xms"$((heap < 512 ? heap : 512))"M -Xmx"$heap"M -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+    -XX:+DisableExplicitGC -XX:+ParallelRefProcEnabled -XX:+PerfDisableSharedMem -Dfile.encoding=UTF-8)
+  [ "$SHULKER_JAVA_MAJOR" -ge 25 ] && flags+=(-XX:+UseCompactObjectHeaders)
+  # What the JVM loads and links at start, kept from an earlier run: the AOT cache (JDK 25: written when the first
+  # run ends) or the class data archive (JDK 17, 21). Not for the loaders that build their own module layers.
+  aot=${SHULKER_AOT:-auto}
+  if [ "$aot" = auto ]; then
+    case "$KIND" in forge | neoforge) aot=off ;; *) aot=on ;; esac
+  fi
+  if [ "$aot" = on ]; then
+    if [ "$SHULKER_JAVA_MAJOR" -ge 25 ]; then
+      if [ -s "$STATE/jvm.aot" ]; then flags+=(-XX:AOTCache="$STATE/jvm.aot"); else flags+=(-XX:AOTCacheOutput="$STATE/jvm.aot"); fi
+    elif [ "$SHULKER_JAVA_MAJOR" -ge 19 ]; then
+      flags+=(-XX:SharedArchiveFile="$STATE/jvm.jsa" -XX:+AutoCreateSharedArchive)
+    elif [ "$SHULKER_JAVA_MAJOR" -ge 17 ]; then
+      if [ -s "$STATE/jvm.jsa" ]; then flags+=(-XX:SharedArchiveFile="$STATE/jvm.jsa"); else flags+=(-XX:ArchiveClassesAtExit="$STATE/jvm.jsa"); fi
+    fi
+  fi
+  # shellcheck disable=SC2206
+  flags+=(${SHULKER_JVM_ARGS:-})
+  if [ -n "$SHULKER_ARGS_FILE" ]; then
+    cmd=("$java" "${flags[@]}" @"$SHULKER_ARGS_FILE" nogui)
+  elif $proxy; then
+    cmd=("$java" "${flags[@]}" -jar "$SHULKER_JAR")
+  else
+    cmd=("$java" "${flags[@]}" -jar "$SHULKER_JAR" nogui)
+  fi
+fi
+
+# The console: a FIFO the server reads, held open here so that it never sees its input end; the machine's console
+# (in its own line mode, which echoes and edits the line) is copied into it.
+rm -f "$FIFO"
+mkfifo -m 0600 "$FIFO"
+exec 3<>"$FIFO"
+if [ -c /dev/hvc0 ]; then
+  stty -F /dev/hvc0 sane 2>/dev/null || true
+  cat /dev/hvc0 >&3 &
+fi
+printf '\033[36m[shulker]\033[0m starting %s %s\n' "$SHULKER_INSTALLED_KIND" "$SHULKER_INSTALLED_VERSION"
+exec setpriv --reuid=minecraft --regid=minecraft --init-groups -- env HOME="$SRV" "${cmd[@]}" <&3

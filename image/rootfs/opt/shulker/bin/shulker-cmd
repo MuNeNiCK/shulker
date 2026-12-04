@@ -1,0 +1,25 @@
+#!/bin/bash
+# shulker-cmd LINE...      a line to the server's console, as if typed there
+# shulker-cmd --stop [S]   the server's own stop command (stop, shutdown, end), then wait up to S seconds (600) for it
+#                          to end: the world saved, and a first run's AOT cache written
+set -euo pipefail
+FIFO=/run/shulker/console
+
+if [ "${1:-}" = --stop ]; then
+  pid=${MAINPID:-$(systemctl show -p MainPID --value shulker 2>/dev/null || echo 0)}
+  [ -p "$FIFO" ] && [ "${pid:-0}" != 0 ] || exit 0
+  stop=stop
+  if [ -f /srv/shulker/.shulker/launch.env ]; then
+    # shellcheck disable=SC1091
+    stop=$(. /srv/shulker/.shulker/launch.env && echo "${SHULKER_STOP:-stop}")
+  fi
+  printf '%s\n' "$stop" >"$FIFO"
+  for _ in $(seq 1 "${2:-600}"); do
+    kill -0 "$pid" 2>/dev/null || exit 0
+    sleep 1
+  done
+  exit 1
+fi
+
+[ -p "$FIFO" ] || { echo "the server is not running" >&2; exit 1; }
+printf '%s\n' "$*" >"$FIFO"

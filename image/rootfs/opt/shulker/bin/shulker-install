@@ -1,0 +1,220 @@
+#!/bin/bash
+# shulker-install: puts the server software that /etc/shulker/server.env names into /srv/shulker, once.
+#
+#   SHULKER_KIND     vanilla | paper | purpur | folia | fabric | quilt | forge | neoforge | velocity | bungeecord | bedrock
+#   SHULKER_VERSION  the Minecraft version (a proxy's own version for velocity; "latest" for the newest)
+#   SHULKER_BUILD    the build or loader version (Paper's build, Fabric's loader, Forge's version...), or "latest"
+#   SHULKER_JAVA     auto | 8 | 17 | 21 | 25
+#
+# What it installed, and how to start it, goes to /srv/shulker/.shulker/launch.env (shulker-run reads it). The world
+# and the configuration stay when the software is changed: only the software's own files are replaced.
+# Everything is fetched through the machine's network (the relay, in a page).
+set -euo pipefail
+
+SRV=/srv/shulker
+STATE=$SRV/.shulker
+CACHE=/var/cache/shulker
+UA="shulker/0.1 (+https://github.com/MuNeNICK/shulker)"
+# shellcheck disable=SC1091
+[ -f /etc/shulker/server.env ] && . /etc/shulker/server.env
+KIND=${SHULKER_KIND:-paper}
+VERSION=${SHULKER_VERSION:-latest}
+BUILD=${SHULKER_BUILD:-latest}
+JAVA_WANT=${SHULKER_JAVA:-auto}
+
+say() { printf '\033[36m[shulker]\033[0m %s\n' "$*"; }
+die() { printf '\033[31m[shulker] %s\033[0m\n' "$*" >&2; exit 1; }
+get() { curl -fsSL --retry 3 --retry-delay 2 -A "$UA" "$@"; }
+
+# fetch URL FILE [sha1|sha256|md5 DIGEST]: downloaded once into the cache (by its digest when known), then copied
+fetch() {
+  local url=$1 out=$2 algo=${3:-} digest=${4:-} kept
+  mkdir -p "$CACHE"
+  if [ -n "$digest" ]; then kept="$CACHE/$digest"; else kept="$CACHE/$(printf '%s' "$url" | sha256sum | cut -c1-32)"; fi
+  if [ ! -s "$kept" ] || { [ -n "$digest" ] && ! echo "$digest  $kept" | "${algo}sum" -c --status; }; then
+    say "downloading $(basename "${url%%\?*}")"
+    get -o "$kept.part" "$url"
+    if [ -n "$digest" ]; then
+      echo "$digest  $kept.part" | "${algo}sum" -c --status || die "$(basename "$url"): its checksum does not match"
+    fi
+    mv "$kept.part" "$kept"
+  fi
+  install -m 0644 "$kept" "$out"
+}
+
+# The JRE for a Java feature version: the smallest of those in the image that is at least it.
+java_for() {
+  local need=$1
+  for v in 8 17 21 25; do
+    if [ "$v" -ge "$need" ]; then echo "$v"; return; fi
+  done
+  echo 25
+}
+
+# Mojang's description of a Minecraft version (its server jar, the Java it needs).
+MANIFEST=https://piston-meta.mojang.com/mc/game/version_manifest_v2.json
+mc_resolve() { # latest -> the newest release
+  if [ "$1" = latest ]; then get "$MANIFEST" | jq -r .latest.release; else echo "$1"; fi
+}
+mc_json() {
+  local url
+  url=$(get "$MANIFEST" | jq -r --arg v "$1" '.versions[] | select(.id == $v) | .url')
+  [ -n "$url" ] || die "Minecraft $1: no such version"
+  get "$url"
+}
+mc_java() { mc_json "$1" | jq -r '.javaVersion.majorVersion // 8'; }
+
+# PaperMC's downloads service (Paper, Folia, Velocity).
+FILL=https://fill.papermc.io/v3/projects
+fill_version() { # project version -> version (latest: the newest stable)
+  if [ "$2" = latest ]; then
+    get "$FILL/$1" | jq -r '[.versions[][] | select(test("-(rc|pre|SNAPSHOT)") | not)][0]'
+  else echo "$2"; fi
+}
+
+ARGS_FILE="" JAR="" NATIVE="" STOP=stop
+mkdir -p "$SRV" "$STATE"
+cd "$SRV"
+WANT="$KIND $VERSION $BUILD"
+if [ -f "$STATE/installed" ] && [ "$(cat "$STATE/installed")" = "$WANT" ] && [ -f "$STATE/launch.env" ]; then
+  exit 0
+fi
+say "installing $KIND $VERSION (build: $BUILD)"
+# (what an earlier install left that would start instead: launchers and libraries; the world and configuration stay)
+rm -rf "$STATE/launch.env" "$STATE"/jvm.* libraries versions .fabric run.sh run.bat user_jvm_args.txt \
+  server.jar fabric-server.jar quilt-server-launch.jar forge-*.jar neoforge-*.jar paper.jar purpur.jar folia.jar \
+  velocity.jar BungeeCord.jar
+
+case "$KIND" in
+  vanilla)
+    VERSION=$(mc_resolve "$VERSION")
+    json=$(mc_json "$VERSION")
+    url=$(jq -r '.downloads.server.url // empty' <<<"$json")
+    [ -n "$url" ] || die "Minecraft $VERSION has no server"
+    fetch "$url" server.jar sha1 "$(jq -r .downloads.server.sha1 <<<"$json")"
+    JAVA=$(java_for "$(jq -r '.javaVersion.majorVersion // 8' <<<"$json")")
+    JAR=server.jar
+    ;;
+  paper | folia | velocity)
+    VERSION=$(fill_version "$KIND" "$VERSION")
+    b=$BUILD; [ "$b" = latest ] && b=latest
+    build=$(get "$FILL/$KIND/versions/$VERSION/builds/$b") || die "$KIND $VERSION: no build $BUILD"
+    fetch "$(jq -r '.downloads["server:default"].url' <<<"$build")" "$KIND.jar" sha256 \
+      "$(jq -r '.downloads["server:default"].checksums.sha256' <<<"$build")"
+    JAVA=$(java_for "$(get "$FILL/$KIND/versions/$VERSION" | jq -r '.version.java.version.minimum // 21')")
+    JAR=$KIND.jar
+    [ "$KIND" = velocity ] && STOP=shutdown
+    ;;
+  purpur)
+    VERSION=$(mc_resolve "$VERSION")
+    info=$(get "https://api.purpurmc.org/v2/purpur/$VERSION/$BUILD") || die "Purpur $VERSION: no build $BUILD"
+    fetch "https://api.purpurmc.org/v2/purpur/$VERSION/$BUILD/download" purpur.jar md5 "$(jq -r .md5 <<<"$info")"
+    JAVA=$(java_for "$(mc_java "$VERSION")")
+    JAR=purpur.jar
+    ;;
+  fabric)
+    VERSION=$(mc_resolve "$VERSION")
+    loader=$BUILD
+    [ "$loader" = latest ] && loader=$(get https://meta.fabricmc.net/v2/versions/loader | jq -r '[.[] | select(.stable)][0].version')
+    installer=$(get https://meta.fabricmc.net/v2/versions/installer | jq -r '[.[] | select(.stable)][0].version')
+    fetch "https://meta.fabricmc.net/v2/versions/loader/$VERSION/$loader/$installer/server/jar" fabric-server.jar
+    JAVA=$(java_for "$(mc_java "$VERSION")")
+    JAR=fabric-server.jar
+    BUILD=$loader
+    ;;
+  quilt)
+    VERSION=$(mc_resolve "$VERSION")
+    JAVA=$(java_for "$(mc_java "$VERSION")")
+    qv=$(get https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/maven-metadata.xml |
+      sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
+    fetch "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/$qv/quilt-installer-$qv.jar" \
+      "$STATE/quilt-installer.jar"
+    loader=(); [ "$BUILD" != latest ] && loader=("$BUILD")
+    "/opt/java/$JAVA/bin/java" -jar "$STATE/quilt-installer.jar" install server "$VERSION" "${loader[@]}" \
+      --download-server --install-dir="$SRV"
+    rm -f "$STATE/quilt-installer.jar"
+    JAR=quilt-server-launch.jar
+    ;;
+  forge)
+    VERSION=$(mc_resolve "$VERSION")
+    fv=$BUILD
+    if [ "$fv" = latest ] || [ "$fv" = recommended ]; then
+      promos=$(get https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json)
+      fv=$(jq -r --arg v "$VERSION" '.promos[$v + "-recommended"] // .promos[$v + "-latest"] // empty' <<<"$promos")
+      [ -n "$fv" ] || die "Forge has no build for Minecraft $VERSION"
+    fi
+    JAVA=$(java_for "$(mc_java "$VERSION")")
+    fetch "https://maven.minecraftforge.net/net/minecraftforge/forge/$VERSION-$fv/forge-$VERSION-$fv-installer.jar" \
+      "$STATE/installer.jar"
+    "/opt/java/$JAVA/bin/java" -jar "$STATE/installer.jar" --installServer "$SRV"
+    rm -f "$STATE/installer.jar" installer.jar.log
+    if [ -f "libraries/net/minecraftforge/forge/$VERSION-$fv/unix_args.txt" ]; then
+      ARGS_FILE="libraries/net/minecraftforge/forge/$VERSION-$fv/unix_args.txt"
+    else
+      JAR=$(ls forge-"$VERSION-$fv"*.jar | grep -v installer | head -1)
+    fi
+    BUILD=$fv
+    ;;
+  neoforge)
+    VERSION=$(mc_resolve "$VERSION")
+    nv=$BUILD
+    if [ "$nv" = latest ]; then
+      # (NeoForge's versions follow Minecraft's: 1.21.1 -> 21.1.x, 1.21 -> 21.0.x, 26.1 -> 26.1.x)
+      case "$VERSION" in
+        1.*.*) prefix=$(cut -d. -f2,3 <<<"$VERSION"). ;;
+        1.*) prefix=$(cut -d. -f2 <<<"$VERSION").0. ;;
+        *) prefix=$VERSION. ;;
+      esac
+      all=$(get https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge)
+      nv=$(jq -r --arg p "$prefix" '[.versions[] | select(startswith($p))] | (map(select(test("beta|alpha") | not)) | last) // last // empty' <<<"$all")
+      [ -n "$nv" ] || die "NeoForge has no build for Minecraft $VERSION"
+    fi
+    JAVA=$(java_for "$(mc_java "$VERSION")")
+    fetch "https://maven.neoforged.net/releases/net/neoforged/neoforge/$nv/neoforge-$nv-installer.jar" "$STATE/installer.jar"
+    "/opt/java/$JAVA/bin/java" -jar "$STATE/installer.jar" --installServer "$SRV"
+    rm -f "$STATE/installer.jar" installer.jar.log
+    ARGS_FILE="libraries/net/neoforged/neoforge/$nv/unix_args.txt"
+    BUILD=$nv
+    ;;
+  bungeecord)
+    fetch https://ci.md-5.net/job/BungeeCord/lastSuccessfulBuild/artifact/bootstrap/target/BungeeCord.jar BungeeCord.jar
+    JAVA=21
+    JAR=BungeeCord.jar
+    STOP=end
+    ;;
+  bedrock)
+    if [ "$VERSION" = latest ]; then
+      url=$(get https://net-secondary.web.minecraft-services.net/api/v1.0/download/links |
+        jq -r '.result.links[] | select(.downloadType == "serverBedrockLinux") | .downloadUrl')
+    else
+      url="https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-$VERSION.zip"
+    fi
+    [ -n "$url" ] || die "no Bedrock server to download"
+    fetch "$url" "$STATE/bedrock.zip"
+    # (the server's own files are replaced; its settings, lists and worlds stay)
+    keep=(server.properties allowlist.json permissions.json)
+    for f in "${keep[@]}"; do [ -f "$f" ] && cp "$f" "$STATE/$f.keep"; done
+    unzip -qo "$STATE/bedrock.zip" -d "$SRV"
+    for f in "${keep[@]}"; do [ -f "$STATE/$f.keep" ] && mv "$STATE/$f.keep" "$f"; done
+    rm -f "$STATE/bedrock.zip"
+    chmod +x bedrock_server
+    VERSION=$(sed -n 's:.*bedrock-server-\(.*\)\.zip:\1:p' <<<"$url")
+    NATIVE=./bedrock_server
+    JAVA=0
+    ;;
+  *) die "unknown server kind: $KIND" ;;
+esac
+
+if [ "$JAVA_WANT" != auto ] && [ "$JAVA" != 0 ]; then JAVA=$JAVA_WANT; fi
+cat >"$STATE/launch.env" <<EOF
+SHULKER_INSTALLED_KIND=$KIND
+SHULKER_INSTALLED_VERSION=$VERSION
+SHULKER_INSTALLED_BUILD=$BUILD
+SHULKER_JAVA_MAJOR=$JAVA
+SHULKER_JAR=$JAR
+SHULKER_ARGS_FILE=$ARGS_FILE
+SHULKER_NATIVE=$NATIVE
+SHULKER_STOP=$STOP
+EOF
+echo "$WANT" >"$STATE/installed"
+say "installed $KIND $VERSION ($BUILD), Java ${JAVA/#0/none}"

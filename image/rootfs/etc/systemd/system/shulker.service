@@ -1,0 +1,24 @@
+[Unit]
+Description=Shulker: the Minecraft server /etc/shulker/server.env names
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/shulker/server.env
+
+[Service]
+Type=exec
+ExecStart=/opt/shulker/bin/shulker-run
+# (the server's own stop command, and time to save the world and to write a first run's AOT cache)
+ExecStop=/opt/shulker/bin/shulker-cmd --stop 840
+KillMode=mixed
+TimeoutStartSec=infinity
+TimeoutStopSec=900
+Restart=no
+LimitNOFILE=65536
+# its console is the machine's: the page's terminal
+StandardInput=null
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/hvc0
+
+[Install]
+WantedBy=multi-user.target
