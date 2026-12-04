@@ -1,0 +1,26 @@
+[package]
+name = "shulker-edge"
+description = "Shulker's edge: routes players to the browser tabs their servers run in, and is the servers' restricted way out (Wisp)."
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "shulker-edge"
+path = "src/main.rs"
+
+[dependencies]
+# Wisp's packets, from Tidemark (the client the page runs is Tidemark's)
+tm-relay-proto = { git = "https://github.com/tidemarksh/tidemark", rev = "8f37e6cdee650fa4740a7129f859e3368c5db840" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time", "sync", "io-util", "signal"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake", "connect"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+ed25519-dalek = "2"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
