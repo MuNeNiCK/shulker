@@ -101,6 +101,62 @@ pub fn addresses(m: &[u8]) -> Vec<IpAddr> {
     out
 }
 
+/// A name at `at` in message `m`, following compression pointers (lower case, no final dot).
+fn read_name(m: &[u8], mut at: usize) -> Option<String> {
+    let mut labels = Vec::new();
+    for _ in 0..64 {
+        let len = *m.get(at)? as usize;
+        if len == 0 {
+            return Some(labels.join("."));
+        }
+        if len & 0xc0 == 0xc0 {
+            at = ((len & 0x3f) << 8) | *m.get(at + 1)? as usize;
+            continue;
+        }
+        labels.push(
+            std::str::from_utf8(m.get(at + 1..at + 1 + len)?)
+                .ok()?
+                .to_ascii_lowercase(),
+        );
+        at += 1 + len;
+    }
+    None
+}
+
+/// The names the answer's CNAME records point to.
+pub fn cname_targets(m: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(head) = m.get(..12) else { return out };
+    let (questions, answers) = (
+        u16::from_be_bytes([head[4], head[5]]),
+        u16::from_be_bytes([head[6], head[7]]),
+    );
+    let mut at = 12;
+    for _ in 0..questions {
+        match skip_name(m, at) {
+            Some(a) => at = a + 4,
+            None => return out,
+        }
+    }
+    for _ in 0..answers {
+        let Some(a) = skip_name(m, at) else {
+            return out;
+        };
+        let Some(fixed) = m.get(a..a + 10) else {
+            return out;
+        };
+        let kind = u16::from_be_bytes([fixed[0], fixed[1]]);
+        let len = u16::from_be_bytes([fixed[8], fixed[9]]) as usize;
+        if kind == 5
+            && let Some(name) = read_name(m, a + 10)
+        {
+            out.push(name);
+        }
+        at = a + 10 + len;
+    }
+    out
+}
+
 /// Whether `name` is one of `domains` or under one of them.
 pub fn allowed(domains: &[String], name: &str) -> bool {
     let n = name.trim_end_matches('.').to_ascii_lowercase();
@@ -161,6 +217,11 @@ mod tests {
         m.extend_from_slice(&[0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 13, 107, 246, 57]);
         m.extend_from_slice(&[0xc0, 0x0c, 0, 28, 0, 1, 0, 0, 0, 60, 0, 16]);
         m.extend_from_slice(&[0x26, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(
+            cname_targets(&m),
+            vec!["piston-data.mojang.com".to_owned()],
+            "a pointer to the question's name"
+        );
         assert_eq!(
             addresses(&m),
             vec![

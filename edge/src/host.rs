@@ -15,6 +15,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::frame::{CLAIM_CONTEXT, Frame, NAME_INVALID, NAME_OK, NAME_TAKEN, PIECE, WINDOW};
+use crate::limits::{Limits, Pace, take_all};
 use crate::registry::Registry;
 
 /// How long a tab may take to claim its names after the edge's hello.
@@ -35,6 +36,9 @@ pub struct Host {
     out: mpsc::Sender<Vec<u8>>,
     streams: Mutex<HashMap<u32, StreamEnd>>,
     next: AtomicU32,
+    /// the bytes a second this tab's players may move
+    pace: Pace,
+    limits: Arc<Limits>,
 }
 
 /// The edge's side of a stream, towards the tab.
@@ -52,17 +56,24 @@ pub struct FromTab {
 }
 
 impl Host {
-    fn new(out: mpsc::Sender<Vec<u8>>) -> Arc<Host> {
+    fn new(out: mpsc::Sender<Vec<u8>>, limits: Arc<Limits>) -> Arc<Host> {
         Arc::new(Host {
             out,
             streams: Mutex::new(HashMap::new()),
             next: AtomicU32::new(1),
+            pace: Pace::new(limits.config.tab_bytes),
+            limits,
         })
     }
 
     #[cfg(test)]
     pub fn for_tests() -> Arc<Host> {
-        Host::new(mpsc::channel(1).0)
+        Host::new(mpsc::channel(1).0, Limits::new(Default::default()))
+    }
+
+    /// Wait as the limits ask before `n` more bytes move.
+    async fn paced(&self, n: usize) {
+        take_all(&[&self.pace, &self.limits.total], n).await;
     }
 
     /// Another tab of the same key took `name`: this tab is told it holds it no more.
@@ -158,6 +169,7 @@ impl ToTab {
                 Ok(p) => p.forget(),
                 Err(_) => return false,
             }
+            self.host.paced(piece.len()).await;
             let frame = Frame::Data {
                 stream: self.id,
                 data: piece,
@@ -196,6 +208,8 @@ impl FromTab {
 
     /// `n` bytes the tab sent were written to the player: the tab may send as many again.
     pub async fn written(&self, n: usize) {
+        // (the tab sends more once it is given credit: the limits hold that back)
+        self.host.paced(n).await;
         let _ = self
             .host
             .out
@@ -226,6 +240,7 @@ pub async fn connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     registry: Arc<Registry>,
     domain: Arc<str>,
     peer: String,
+    limits: Arc<Limits>,
     verbose: bool,
 ) {
     let (mut sink, mut source) = ws.split();
@@ -238,7 +253,7 @@ pub async fn connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         }
         let _ = sink.close().await;
     });
-    let host = Host::new(out.clone());
+    let host = Host::new(out.clone(), limits);
     let nonce: [u8; 32] = rand::random();
     let _ = out
         .send(

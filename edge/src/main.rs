@@ -1,12 +1,14 @@
-//! Shulker's edge: Java Edition players on one TCP port, routed by the address they typed to the browser tab that
-//! holds its name (`java`); the tabs' tunnels and the servers' restricted way out over WebSockets, behind a proxy that
+//! Shulker's edge: Java Edition players on one TCP port and Bedrock Edition players on one UDP port, routed by the
+//! address they typed to the browser tab that holds its name (`java`, `bedrock`); the tabs' tunnels and the servers' restricted way out over WebSockets, behind a proxy that
 //! handles TLS (`http`); the names (`registry`).
 
+mod bedrock;
 mod dns;
 mod frame;
 mod host;
 mod http;
 mod java;
+mod limits;
 mod registry;
 mod tls;
 mod wisp;
@@ -19,16 +21,21 @@ use std::time::Duration;
 
 use tokio::net::TcpListener;
 
-const USAGE: &str = "shulker-edge [--http ADDRESS:PORT] [--java ADDRESS:PORT] [--domain DOMAIN] [--names FILE]
+const USAGE: &str = "shulker-edge [--http ADDRESS:PORT] [--java ADDRESS:PORT] [--bedrock ADDRESS:PORT] [--domain DOMAIN] [--names FILE]
              [--allow-origin ORIGIN]... [--resolver ADDRESS:PORT] [--quiet]
              [--https ADDRESS:PORT [--tls-dir DIR] [--acme URL]]
+             [--limit-ip-per-minute N] [--limit-ip-at-once N] [--limit-tab-mib N] [--limit-wisp-mib N]
+             [--limit-total-mib N]
 
   --http          the tunnels (/v1/host) and the servers' way out (/v1/wisp/), without TLS (127.0.0.1:8787); with
                   --https, the ACME challenges too (it must take port 80 of the edge's address)
   --https         the same over the edge's own TLS, for edge.DOMAIN: its certificate from Let's Encrypt (HTTP-01),
                   kept in --tls-dir (.) and renewed
   --acme          the ACME directory                       (https://acme-v02.api.letsencrypt.org/directory)
+  --limit-*       new connections an address may open a minute (120) and hold at once (64), for each listener;
+                  MiB a second a tab's players (16), a page's servers' way out (8), the edge in all (0: none)
   --java          Java Edition players                                                     (0.0.0.0:25565)
+  --bedrock       Bedrock Edition players (UDP)                                            (0.0.0.0:19132)
   --domain        the servers' addresses are <name>.DOMAIN                                 (shulker.munenick.me)
   --names         where the names are kept                                                 (names.json)
   --allow-origin  a page origin the WebSockets serve (repeatable; none: every page)
@@ -38,6 +45,7 @@ const USAGE: &str = "shulker-edge [--http ADDRESS:PORT] [--java ADDRESS:PORT] [-
 async fn main() -> ExitCode {
     let mut http_at: SocketAddr = "127.0.0.1:8787".parse().unwrap();
     let mut java_at: SocketAddr = "0.0.0.0:25565".parse().unwrap();
+    let mut bedrock_at: SocketAddr = "0.0.0.0:19132".parse().unwrap();
     let mut domain = "shulker.munenick.me".to_owned();
     let mut names = PathBuf::from("names.json");
     let mut origins: Vec<String> = Vec::new();
@@ -46,12 +54,15 @@ async fn main() -> ExitCode {
     let mut https_at: Option<SocketAddr> = None;
     let mut tls_dir = PathBuf::from(".");
     let mut acme = "https://acme-v02.api.letsencrypt.org/directory".to_owned();
+    let mut limits = limits::Config::default();
+    const MIB: u64 = 1024 * 1024;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_default();
         let ok = match a.as_str() {
             "--http" => value().parse().map(|v| http_at = v).is_ok(),
             "--java" => value().parse().map(|v| java_at = v).is_ok(),
+            "--bedrock" => value().parse().map(|v| bedrock_at = v).is_ok(),
             "--domain" => {
                 domain = value().trim_matches('.').to_ascii_lowercase();
                 !domain.is_empty()
@@ -74,6 +85,23 @@ async fn main() -> ExitCode {
                 acme = value();
                 true
             }
+            "--limit-ip-per-minute" => value()
+                .parse()
+                .map(|v| limits.per_ip_per_minute = v)
+                .is_ok(),
+            "--limit-ip-at-once" => value().parse().map(|v| limits.per_ip_at_once = v).is_ok(),
+            "--limit-tab-mib" => value()
+                .parse::<u64>()
+                .map(|v| limits.tab_bytes = v * MIB)
+                .is_ok(),
+            "--limit-wisp-mib" => value()
+                .parse::<u64>()
+                .map(|v| limits.wisp_bytes = v * MIB)
+                .is_ok(),
+            "--limit-total-mib" => value()
+                .parse::<u64>()
+                .map(|v| limits.total_bytes = v * MIB)
+                .is_ok(),
             "--quiet" => {
                 verbose = false;
                 true
@@ -127,12 +155,27 @@ async fn main() -> ExitCode {
         None => None,
     };
     let domain: Arc<str> = domain.into();
+    let limits = limits::Limits::new(limits);
+    // (the addresses with nothing open and nothing opened in the last minute are forgotten)
+    let sweeping = limits.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            sweeping.java.sweep();
+            sweeping.http.sweep();
+        }
+    });
     let state = Arc::new(http::State {
         registry: registry.clone(),
         domain: domain.clone(),
-        policy: Arc::new(wisp::Policy::standard(resolver)),
+        policy: Arc::new(wisp::Policy {
+            verbose,
+            ..wisp::Policy::standard(resolver)
+        }),
         origins: (!origins.is_empty()).then_some(origins),
         challenges,
+        limits: limits.clone(),
         verbose,
     });
     eprintln!(
@@ -165,7 +208,8 @@ async fn main() -> ExitCode {
     let result = tokio::select! {
         r = http::serve(http_listener, None, state) => r,
         r = tls_side => r,
-        r = java::serve(java_listener, registry, domain, verbose) => r,
+        r = java::serve(java_listener, registry.clone(), domain.clone(), limits.clone(), verbose) => r,
+        r = bedrock::serve(bedrock_at, "Shulker".into(), registry, domain, limits, verbose) => r,
         _ = tokio::signal::ctrl_c() => Ok(()),
     };
     match result {

@@ -16,6 +16,7 @@ use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http;
 
+use crate::limits::Limits;
 use crate::registry::Registry;
 use crate::wisp::Policy;
 use crate::{host, wisp};
@@ -29,6 +30,7 @@ pub struct State {
     pub policy: Arc<Policy>,
     /// the page origins served (none: every page)
     pub origins: Option<Vec<String>>,
+    pub limits: Arc<Limits>,
     /// the ACME HTTP-01 challenges the edge answers (its own certificate's)
     pub challenges: crate::tls::Challenges,
     pub verbose: bool,
@@ -82,8 +84,12 @@ pub async fn serve(
 ) -> io::Result<()> {
     loop {
         let (tcp, peer) = listener.accept().await?;
+        let Some(admitted) = state.limits.http.admit(peer.ip()) else {
+            continue;
+        };
         let (state, tls) = (state.clone(), tls.clone());
         tokio::spawn(async move {
+            let _admitted = admitted;
             let _ = tcp.set_nodelay(true);
             let r = match tls {
                 Some(acceptor) => match timeout(WAIT, acceptor.accept(tcp)).await {
@@ -195,6 +201,7 @@ async fn request<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
             state.registry.clone(),
             state.domain.clone(),
             who,
+            state.limits.clone(),
             state.verbose,
         )
         .await;
@@ -223,7 +230,13 @@ async fn request<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         let ws = tokio_tungstenite::accept_hdr_async(io, callback)
             .await
             .map_err(|e| io::Error::other(format!("WebSocket: {e}")))?;
-        let r = wisp::connection(ws, state.policy.clone(), v2.load(Ordering::SeqCst)).await;
+        let r = wisp::connection(
+            ws,
+            state.policy.clone(),
+            v2.load(Ordering::SeqCst),
+            state.limits.clone(),
+        )
+        .await;
         if state.verbose {
             eprintln!(
                 "[edge] wisp {who}: {}",

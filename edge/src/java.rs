@@ -13,6 +13,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
 use crate::frame::KIND_JAVA;
+use crate::limits::Limits;
 use crate::registry::{Lookup, Registry, valid};
 
 /// How long a client may take with its handshake (and the edge's own answers).
@@ -149,12 +150,18 @@ pub async fn serve(
     listener: TcpListener,
     registry: Arc<Registry>,
     domain: Arc<str>,
+    limits: Arc<Limits>,
     verbose: bool,
 ) -> io::Result<()> {
     loop {
         let (tcp, peer) = listener.accept().await?;
+        // (an address beyond its limits is closed at once)
+        let Some(admitted) = limits.java.admit(peer.ip()) else {
+            continue;
+        };
         let (registry, domain) = (registry.clone(), domain.clone());
         tokio::spawn(async move {
+            let _admitted = admitted;
             let _ = tcp.set_nodelay(true);
             if let Err(e) = player(tcp, peer, registry, domain, verbose).await
                 && verbose

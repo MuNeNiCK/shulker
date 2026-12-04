@@ -22,6 +22,7 @@ pub const CLAIM_CONTEXT: &[u8] = b"shulker-claim:";
 
 /// What a stream carries.
 pub const KIND_JAVA: u8 = 1;
+pub const KIND_BEDROCK: u8 = 2;
 
 /// A claim's answer for one name.
 pub const NAME_OK: u8 = 0;

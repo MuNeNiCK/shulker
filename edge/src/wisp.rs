@@ -18,6 +18,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::dns;
+use crate::limits::{Limits, Pace, take_all};
 
 const WAIT: Duration = Duration::from_secs(10);
 const UDP_IDLE: Duration = Duration::from_secs(120);
@@ -33,6 +34,8 @@ pub struct Policy {
     pub ports: Vec<u16>,
     /// where the allowed questions are sent
     pub resolver: SocketAddr,
+    /// say which names were refused (what a server needed that is not allowed)
+    pub verbose: bool,
 }
 
 /// The domains a Minecraft server is fetched from and authenticates its players with.
@@ -64,6 +67,7 @@ impl Policy {
             domains: DOMAINS.iter().map(|d| (*d).to_owned()).collect(),
             ports: vec![80, 443],
             resolver,
+            verbose: false,
         }
     }
 }
@@ -95,15 +99,35 @@ fn is_inside(ip: IpAddr) -> bool {
     }
 }
 
-/// The addresses a session's guests were given in DNS answers: the ones they may connect to.
-type Given = Arc<Mutex<HashSet<IpAddr>>>;
+/// What a session's guests were given in DNS answers: the addresses they may connect to, and the names the allowed
+/// names' answers point to (CNAME), which they may look up and connect to as well.
+#[derive(Default)]
+struct Answers {
+    addresses: HashSet<IpAddr>,
+    names: HashSet<String>,
+}
+type Given = Arc<Mutex<Answers>>;
+
+/// Whether the session may look up and connect to `name`.
+fn name_allowed(job: &Job, name: &str) -> bool {
+    dns::allowed(&job.policy.domains, name)
+        || job
+            .given
+            .lock()
+            .unwrap()
+            .names
+            .contains(name.trim_end_matches('.').to_ascii_lowercase().as_str())
+}
 
 /// A page's Wisp connection, until it closes. `v2`: the page asked for Wisp v2.
 pub async fn connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     ws: WebSocketStream<S>,
     policy: Arc<Policy>,
     v2: bool,
+    limits: Arc<Limits>,
 ) -> Result<(), String> {
+    // (the bytes a second this page's servers may move out)
+    let pace = Arc::new(Pace::new(limits.config.wisp_bytes));
     let (mut sink, mut source) = ws.split();
     let (out, mut outgoing) = mpsc::channel::<Vec<u8>>(256);
     let writer = tokio::spawn(async move {
@@ -172,7 +196,7 @@ pub async fn connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         )
         .await;
 
-    let given: Given = Arc::new(Mutex::new(HashSet::new()));
+    let given: Given = Arc::new(Mutex::new(Answers::default()));
     let (done, mut ended) = mpsc::unbounded_channel::<u32>();
     let mut streams: HashMap<u32, mpsc::UnboundedSender<Vec<u8>>> = HashMap::new();
     loop {
@@ -199,6 +223,8 @@ pub async fn connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                             confirm,
                             policy: policy.clone(),
                             given: given.clone(),
+                            pace: pace.clone(),
+                            limits: limits.clone(),
                         };
                         let done = done.clone();
                         tokio::spawn(async move {
@@ -244,6 +270,8 @@ struct Job {
     confirm: bool,
     policy: Arc<Policy>,
     given: Given,
+    pace: Arc<Pace>,
+    limits: Arc<Limits>,
 }
 
 /// Where a TCP stream may go, or why not.
@@ -252,12 +280,12 @@ async fn destinations(job: &Job) -> Result<Vec<SocketAddr>, u8> {
         return Err(reason::BLOCKED);
     }
     if let Ok(ip) = job.host.parse::<IpAddr>() {
-        if is_inside(ip) || !job.given.lock().unwrap().contains(&ip) {
+        if is_inside(ip) || !job.given.lock().unwrap().addresses.contains(&ip) {
             return Err(reason::BLOCKED);
         }
         return Ok(vec![SocketAddr::new(ip, job.port)]);
     }
-    if !dns::allowed(&job.policy.domains, &job.host) {
+    if !name_allowed(job, &job.host) {
         return Err(reason::BLOCKED);
     }
     match timeout(WAIT, tokio::net::lookup_host((job.host.as_str(), job.port))).await {
@@ -315,6 +343,7 @@ async fn tcp_stream(mut job: Job) -> Option<u8> {
             read = from_destination.read(&mut buf) => match read {
                 Ok(0) => return Some(reason::VOLUNTARY),
                 Ok(n) => {
+                    take_all(&[&job.pace, &job.limits.total], n).await;
                     if job.out.send(Packet::Data { stream: job.id, data: &buf[..n] }.encode()).await.is_err() {
                         return None;
                     }
@@ -324,6 +353,7 @@ async fn tcp_stream(mut job: Job) -> Option<u8> {
             data = job.from_client.recv() => match data {
                 None => return None,
                 Some(data) => {
+                    take_all(&[&job.pace, &job.limits.total], data.len()).await;
                     if to_destination.write_all(&data).await.is_err() {
                         return Some(reason::NETWORK_ERROR);
                     }
@@ -378,7 +408,11 @@ async fn dns_stream(mut job: Job) -> Option<u8> {
             received = socket.recv(&mut buf) => {
                 if let Ok(n) = received {
                     idle_until = Instant::now() + UDP_IDLE;
-                    job.given.lock().unwrap().extend(dns::addresses(&buf[..n]));
+                    {
+                        let mut given = job.given.lock().unwrap();
+                        given.addresses.extend(dns::addresses(&buf[..n]));
+                        given.names.extend(dns::cname_targets(&buf[..n]));
+                    }
                     if job.out.send(Packet::Data { stream: job.id, data: &buf[..n] }.encode()).await.is_err() {
                         return None;
                     }
@@ -389,10 +423,13 @@ async fn dns_stream(mut job: Job) -> Option<u8> {
                 Some(data) => {
                     idle_until = Instant::now() + UDP_IDLE;
                     match dns::question(&data) {
-                        Some((name, _)) if dns::allowed(&job.policy.domains, &name) => {
+                        Some((name, _)) if name_allowed(&job, &name) => {
                             let _ = socket.send(&data).await;
                         }
-                        Some(_) => {
+                        Some((name, _)) => {
+                            if job.policy.verbose {
+                                eprintln!("[edge] wisp: refused the name {name}");
+                            }
                             if let Some(no) = dns::refuse(&data)
                                 && job.out.send(Packet::Data { stream: job.id, data: &no }.encode()).await.is_err()
                             {
