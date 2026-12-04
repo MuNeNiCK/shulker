@@ -25,7 +25,6 @@ export async function versionsOf(kind: Kind): Promise<string[]> {
   switch (kind) {
     case "paper":
     case "folia":
-    case "velocity":
       return fill(kind);
     case "purpur": {
       const p = await json("https://api.purpurmc.org/v2/purpur");
@@ -39,14 +38,12 @@ export async function versionsOf(kind: Kind): Promise<string[]> {
       const g = await json("https://meta.quiltmc.org/v3/versions/game");
       return (g as { version: string; stable: boolean }[]).filter((v) => v.stable).map((v) => v.version);
     }
-    case "bungeecord":
-      return [];
     default:
       return minecraftReleases();
   }
 }
 
-export const KINDS: { kind: Kind; label: string; proxy?: boolean }[] = [
+export const KINDS: { kind: Kind; label: string }[] = [
   { kind: "paper", label: "Paper" },
   { kind: "vanilla", label: "Vanilla" },
   { kind: "purpur", label: "Purpur" },
@@ -55,8 +52,6 @@ export const KINDS: { kind: Kind; label: string; proxy?: boolean }[] = [
   { kind: "quilt", label: "Quilt" },
   { kind: "forge", label: "Forge" },
   { kind: "neoforge", label: "NeoForge" },
-  { kind: "velocity", label: "Velocity", proxy: true },
-  { kind: "bungeecord", label: "BungeeCord", proxy: true },
 ];
 
 export const kindLabel = (k: Kind) => KINDS.find((x) => x.kind === k)?.label ?? k;

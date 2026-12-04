@@ -202,14 +202,7 @@ function CreateDialog(props: { onCreate: (c: ServerConfig) => void; onClose: () 
                 load(k);
               }}
             >
-              <For each={KINDS}>
-                {(k) => (
-                  <option value={k.kind}>
-                    {k.label}
-                    {k.proxy ? ` (${t("create.proxy")})` : ""}
-                  </option>
-                )}
-              </For>
+              <For each={KINDS}>{(k) => <option value={k.kind}>{k.label}</option>}</For>
             </select>
           </label>
           <label class="field">

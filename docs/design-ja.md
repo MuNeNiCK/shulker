@@ -66,7 +66,7 @@ edge（mNi、公開 IP）
 - クライアントは接続の最初のパケット（Handshake）に、入力したホスト名を入れて送る。edge はそこから名前を取り出し、その名前を登録したタブへ流す。
 - Forge のクライアントはホスト名の後ろに `\0FML\0` などを付けるので、取り除いてから引く。末尾の `.` も取り除く。
 - 振り分けた後は、バイトを両方向に流すだけ。online-mode では暗号化がクライアントとゲストのサーバーの間で行われるので、edge に見えるのはホスト名とログインのユーザー名だけ。
-- プレイヤーの IP：ゲストからは全員がゲートウェイから来たように見える。BAN などに要るので、対応する種類（Paper 系、Velocity）には PROXY protocol v2 のヘッダーを付けて渡し、サーバーの設定で受け取る。
+- プレイヤーの IP：ゲストからは全員がゲートウェイから来たように見える。BAN などに要るので、対応する種類（Paper 系）には PROXY protocol v2 のヘッダーを付けて渡し、サーバーの設定で受け取る。
 
 ### 4.2 Bedrock 版
 
@@ -172,34 +172,31 @@ Fabric 26.1.2：1 回目 62 秒、2 回目 7 秒（AOT キャッシュ 118 MB）
 
 ## 9. サーバーの種類
 
-| 種類 | 取得元 | Java | プロキシからの転送 |
-|---|---|---|---|
-| Vanilla | Mojang の version manifest | manifest の `javaVersion` | 無し（プロキシの裏には置かない） |
-| Paper / Folia | PaperMC の Fill API | API の最小版 | Velocity modern、BungeeCord |
-| Purpur | Purpur API | manifest | 同上 |
-| Fabric | Fabric meta | manifest | FabricProxy-Lite（Mod） |
-| Quilt | Quilt installer | manifest | Fabric と同じ Mod |
-| Forge / NeoForge | 各 maven のインストーラー | manifest | 転送用の Mod が要る（種類と版による） |
-| Velocity | PaperMC の Fill API | API の最小版 | プロキシ |
-| BungeeCord | md-5 の CI | 21 | プロキシ |
-| Bedrock（BDS） | minecraft-services の配布 | 不要 | 無し |
+| 種類 | 取得元 | Java |
+|---|---|---|
+| Vanilla | Mojang の version manifest | manifest の `javaVersion` |
+| Paper / Folia | PaperMC の Fill API | API の最小版 |
+| Purpur | Purpur API | manifest |
+| Fabric | Fabric meta | manifest |
+| Quilt | Quilt installer | manifest |
+| Forge / NeoForge | 各 maven のインストーラー | manifest |
+| Bedrock（BDS） | minecraft-services の配布 | 不要 |
 
 - Java 版のサーバーに Geyser と Floodgate を入れて、Bedrock 版からも入れるようにする選択肢を付ける。
-- Bedrock のプロキシ（WaterdogPE）は後で考える。
+- プロキシ（Velocity、BungeeCord、WaterdogPE）は扱わない（10 章）。
 
-## 10. マルチサーバー
+## 10. 複数のサーバー
 
-- 1 つのタブで複数の light machine を動かす。全部を同じ Tidemark のネットワークにつなぎ、互いに `<名前>.tidemark.internal` で届く。別のタブのマシンも、同じネットワークなら届く。
-- プロキシの構成：プロキシ（Velocity / BungeeCord）を 1 台、裏のサーバーを数台。外に出すのはプロキシだけで、裏のサーバーにはアドレスを付けない。
-- 転送の設定は自動で入れる：Velocity なら秘密の鍵を作り、Paper 系の裏のサーバーには `paper-global.yml` の velocity 設定を、Fabric には FabricProxy-Lite を入れる。
-- 目安：ブラウザの 1 台の PC で現実的に動かせるのは 2〜3 サーバー程度（未測定）。
+- サーバーはいくつでも作れ、同時にいくつでも起動できる。どれも独立していて、それぞれ自分のアドレスを持つ。
+- 1 台が PC の CPU を 4 スレッド、メモリを 4 GiB 使うので、同時に動かせる数は PC による。
+- プロキシ（1 つのアドレスの裏に複数のサーバーをつなぐ構成）は作らない（2026-12-05 決定）。各サーバーが自分のアドレスを持つので要らない。
 
 ## 11. Web アプリ
 
-- 画面：サーバー一覧（名前、種類と版、状態、アドレス、人数）、作成、サーバーの画面（起動・停止、アドレスのコピー、コンソール、プレイヤー、設定、ワールドの書き出しと取り込み、削除）、プロキシの構成、設定。
+- 画面：サーバー一覧（名前、種類と版、状態、アドレス、人数）、作成、サーバーの画面（起動・停止、アドレスのコピー、コンソール、プレイヤー、設定、ワールドの書き出しと取り込み、削除）、設定、チュートリアル。英語と日本語。
 - 技術：Solid と `@tidemarksh/sdk`（npm の 0.1.1）。ページは cross-origin isolated にする（COOP / COEP）。
 - コンソール：サーバーの標準出力をゲストのコンソール（hvc0）に出し、ページのターミナルにそのまま表示する。入力は FIFO を通してサーバーに渡す。
-- 停止：サーバーの停止コマンド（`stop`、Velocity は `shutdown`、BungeeCord は `end`）を送り、正常に終わるまで待つ。タブを閉じられると待てないので、閉じる前に確認を出す。Paper などの定期保存（既定で 5 分ごと）より後の変更は失われうる。
+- 停止：サーバーの停止コマンド（`stop`）を送り、正常に終わるまで待つ。タブを閉じられると待てないので、閉じる前に確認を出す。Paper などの定期保存（既定で 5 分ごと）より後の変更は失われうる。
 - 保存場所：サーバーの設定は IndexedDB、ディスクは OPFS。ディスクのロックがぶつかるので、サーバーを動かすタブは 1 つに限る（Web Locks）。
 
 ## 12. 置き場所と費用
@@ -226,17 +223,18 @@ e2e/       試験（Node.js の SDK と mineflayer、ブラウザは Playwright�
 1. 共通のイメージ。Node.js の SDK で Paper と Fabric を起動し、8.1 と同じ条件で時間を測る
 2. edge（Java の振り分け、トンネル、オフラインの表示、Wisp の許可リスト）と、Web アプリの最小（作成、起動、アドレスの表示）。edge を手元に立て、mineflayer の bot で edge 経由の参加を試す
 3. Web アプリの残り（コンソール、設定、書き出しと取り込み）、名前の永続と鍵、mNi への edge の設置と DNS の 2 件
-4. マルチサーバーとプロキシの構成
-5. Bedrock（edge とタブの RakNet、BDS、Geyser）
-6. prepared machine を使うかの判断（8.3）
+4. Bedrock（edge とタブの RakNet、BDS、Geyser）
+5. prepared machine を使うかの判断（8.3）
 
-## 15. 進み具合（2026-12-04）
+（プロキシの構成は 2026-12-05 に外した。10 章）
+
+## 15. 進み具合（2026-12-05）
 
 | 段 | 状態 |
 |---|---|
 | 1. 共通のイメージ、Node.js での計測 | 済み（8.4） |
 | 2. edge、Web アプリの最小、bot での参加 | 済み（e2e/edge.mjs、e2e/browser.mjs） |
 | 3. Web アプリの残り、名前の永続と鍵、mNi への設置、DNS 2 件 | 済み：設定、プレイヤー数、ワールドの書き出しと取り込み、鍵の書き出しと読み込み、mNi、Pages、R2、DNS |
-| 4. マルチサーバーとプロキシ | まだ |
-| 5. Bedrock | まだ |
-| 6. prepared を使うかの判断 | まだ |
+| Web アプリの見た目（ランチャー風）、英語と日本語、チュートリアル | 済み（利用者の指示、2026-12-04） |
+| 4. Bedrock | まだ |
+| 5. prepared を使うかの判断 | まだ |

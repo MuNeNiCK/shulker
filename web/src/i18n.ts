@@ -62,7 +62,6 @@ const en = {
   "create.eulaLink": "Minecraft EULA",
   "create.submit": "Create",
   "create.cancel": "Cancel",
-  "create.proxy": "proxy",
   // the settings of a server
   "settings.title": "Server settings",
   "settings.nextStart": "Used from the next start.",
@@ -155,7 +154,6 @@ const ja: Record<Key, string> = {
   "create.eulaLink": "Minecraft EULA",
   "create.submit": "作成",
   "create.cancel": "キャンセル",
-  "create.proxy": "プロキシ",
   "settings.title": "サーバーの設定",
   "settings.nextStart": "次の起動から使われます。",
   "settings.close": "閉じる",
