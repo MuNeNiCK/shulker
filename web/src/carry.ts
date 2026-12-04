@@ -1,0 +1,31 @@
+// A player's stream from the edge, carried to the guest's server: a connection to the server's port through the
+// machine's own network (Tidemark's `port(n).connect()`), both ways until either side ends.
+
+import type { PlayerStream } from "./tunnel.ts";
+
+/** What `port(n).connect()` gives (Tidemark's GuestConnection). */
+export interface GuestLink {
+  send(bytes: Uint8Array): void;
+  onData(listener: (bytes: Uint8Array | null) => void): () => void;
+  close(): void;
+}
+
+/** Carry `stream` to a connection `connect` opens; the stream is closed if it cannot be opened. */
+export async function carry(stream: PlayerStream, connect: () => Promise<GuestLink>): Promise<void> {
+  let link: GuestLink;
+  try {
+    link = await connect();
+  } catch {
+    stream.close();
+    return;
+  }
+  let open = true;
+  const end = () => {
+    if (!open) return;
+    open = false;
+    link.close();
+    stream.close();
+  };
+  link.onData((bytes) => (bytes === null ? end() : stream.send(bytes)));
+  stream.onData((bytes) => (bytes === null ? end() : link.send(bytes)));
+}
