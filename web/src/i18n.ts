@@ -1,0 +1,224 @@
+// The page's words in English and Japanese. The language is the one chosen in the page (kept in this browser), else
+// the browser's own; `?lang=en` or `?lang=ja` chooses it for one visit.
+
+import { createSignal } from "solid-js";
+
+export type Lang = "en" | "ja";
+
+const en = {
+  // the rail and tabs
+  "nav.servers": "Servers",
+  "nav.tutorial": "Tutorial",
+  "nav.settings": "Settings",
+  "tab.play": "Play",
+  "tab.servers": "My servers",
+  "tab.console": "Console",
+  "edge.on": "Edge connected",
+  "edge.off": "Edge not connected",
+  // phases
+  "phase.stopped": "Stopped",
+  "phase.booting": "Starting the machine",
+  "phase.installing": "Preparing the server",
+  "phase.starting": "Starting the server",
+  "phase.running": "Running",
+  "phase.stopping": "Stopping…",
+  "phase.failed": "Failed",
+  // the play tab
+  "play.button": "Play",
+  "play.start": "Start",
+  "play.stop": "Stop",
+  "play.stopping": "Stopping",
+  "play.wait": "Starting…",
+  "play.address": "Address",
+  "play.copy": "Copy",
+  "play.copied": "Copied",
+  "play.players": "Players {online} / {max}",
+  "play.noServers": "No servers yet",
+  "play.noServersHint": "Make your first server: it runs in this tab, and your friends join it from Minecraft.",
+  "play.create": "New server",
+  "play.keepOpen": "Players can join while this tab is open. Closing it stops the server.",
+  "play.firstStart": "The first start makes the world: it takes a few minutes.",
+  "play.tagline": "Minecraft servers in your browser",
+  // the servers tab
+  "servers.title": "My servers",
+  "servers.new": "New server",
+  "servers.created": "Created {date}",
+  "servers.edit": "Settings",
+  "servers.export": "Export world",
+  "servers.exporting": "Exporting…",
+  "servers.import": "Import world",
+  "servers.delete": "Delete",
+  "servers.confirmDelete": "Delete “{name}” and its world?",
+  "servers.confirmImport": "Replace the world with the one in this file?",
+  "servers.onlyRunning": "Start the server first",
+  // the create dialog
+  "create.title": "Create new server",
+  "create.name": "Name",
+  "create.defaultName": "My server",
+  "create.kind": "Server software",
+  "create.version": "Version",
+  "create.latest": "Latest",
+  "create.eula": "I agree to the {eula}",
+  "create.eulaLink": "Minecraft EULA",
+  "create.submit": "Create",
+  "create.cancel": "Cancel",
+  "create.proxy": "proxy",
+  // the settings of a server
+  "settings.title": "Server settings",
+  "settings.nextStart": "Used from the next start.",
+  "settings.close": "Close",
+  "settings.online-mode": "Check players' Minecraft accounts (online mode)",
+  "settings.white-list": "Only players on the whitelist",
+  "settings.pvp": "PvP",
+  "settings.max-players": "Max players",
+  "settings.difficulty": "Difficulty",
+  "settings.gamemode": "Game mode",
+  "settings.view-distance": "View distance",
+  "value.peaceful": "Peaceful",
+  "value.easy": "Easy",
+  "value.normal": "Normal",
+  "value.hard": "Hard",
+  "value.survival": "Survival",
+  "value.creative": "Creative",
+  "value.adventure": "Adventure",
+  "value.spectator": "Spectator",
+  // the console tab
+  "console.players": "Players",
+  "console.none": "Nobody is playing.",
+  "console.stopped": "The server is not running.",
+  // the app's settings
+  "prefs.title": "Settings",
+  "prefs.language": "Language",
+  "prefs.key": "Your key",
+  "prefs.keyHelp":
+    "Your servers' addresses belong to a key kept in this browser. Export it to use the same addresses from another browser, or to keep them if you clear this browser's data.",
+  "prefs.exportKey": "Export key",
+  "prefs.importKey": "Import key",
+  "prefs.confirmImportKey": "Replace this browser's key with the one in the file?",
+  "prefs.about": "About",
+  "prefs.aboutText":
+    "Shulker runs Minecraft servers in a browser tab with Tidemark, and lets players join them through one relay (the edge). Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
+  "prefs.source": "Source code",
+};
+
+type Key = keyof typeof en;
+
+const ja: Record<Key, string> = {
+  "nav.servers": "サーバー",
+  "nav.tutorial": "チュートリアル",
+  "nav.settings": "設定",
+  "tab.play": "プレイ",
+  "tab.servers": "マイサーバー",
+  "tab.console": "コンソール",
+  "edge.on": "edge に接続中",
+  "edge.off": "edge 未接続",
+  "phase.stopped": "停止中",
+  "phase.booting": "マシンを起動中",
+  "phase.installing": "サーバーを準備中",
+  "phase.starting": "サーバーを起動中",
+  "phase.running": "稼働中",
+  "phase.stopping": "停止中…",
+  "phase.failed": "失敗",
+  "play.button": "プレイ",
+  "play.start": "起動",
+  "play.stop": "停止",
+  "play.stopping": "停止中",
+  "play.wait": "起動中…",
+  "play.address": "アドレス",
+  "play.copy": "コピー",
+  "play.copied": "コピーしました",
+  "play.players": "プレイヤー {online} / {max}",
+  "play.noServers": "まだサーバーがありません",
+  "play.noServersHint": "最初のサーバーを作りましょう。このタブの中で動き、友だちは Minecraft から参加できます。",
+  "play.create": "サーバーを作る",
+  "play.keepOpen": "このタブを開いている間だけ参加できます。閉じるとサーバーは止まります。",
+  "play.firstStart": "初回の起動ではワールドを作るので、数分かかります。",
+  "play.tagline": "ブラウザの中の Minecraft サーバー",
+  "servers.title": "マイサーバー",
+  "servers.new": "新しいサーバー",
+  "servers.created": "{date} に作成",
+  "servers.edit": "設定",
+  "servers.export": "ワールドを書き出す",
+  "servers.exporting": "書き出し中…",
+  "servers.import": "ワールドを入れる",
+  "servers.delete": "削除",
+  "servers.confirmDelete": "「{name}」とそのワールドを消しますか？",
+  "servers.confirmImport": "今のワールドを、このファイルのワールドで置き換えますか？",
+  "servers.onlyRunning": "先にサーバーを起動してください",
+  "create.title": "新しいサーバーを作る",
+  "create.name": "名前",
+  "create.defaultName": "マイサーバー",
+  "create.kind": "サーバーの種類",
+  "create.version": "バージョン",
+  "create.latest": "最新",
+  "create.eula": "{eula} に同意する",
+  "create.eulaLink": "Minecraft EULA",
+  "create.submit": "作成",
+  "create.cancel": "キャンセル",
+  "create.proxy": "プロキシ",
+  "settings.title": "サーバーの設定",
+  "settings.nextStart": "次の起動から使われます。",
+  "settings.close": "閉じる",
+  "settings.online-mode": "正規版アカウントを確認する（オンラインモード）",
+  "settings.white-list": "ホワイトリストの人だけ入れる",
+  "settings.pvp": "PvP",
+  "settings.max-players": "最大人数",
+  "settings.difficulty": "難易度",
+  "settings.gamemode": "ゲームモード",
+  "settings.view-distance": "描画距離",
+  "value.peaceful": "ピースフル",
+  "value.easy": "イージー",
+  "value.normal": "ノーマル",
+  "value.hard": "ハード",
+  "value.survival": "サバイバル",
+  "value.creative": "クリエイティブ",
+  "value.adventure": "アドベンチャー",
+  "value.spectator": "スペクテイター",
+  "console.players": "プレイヤー",
+  "console.none": "誰も遊んでいません。",
+  "console.stopped": "サーバーは動いていません。",
+  "prefs.title": "設定",
+  "prefs.language": "言語",
+  "prefs.key": "あなたの鍵",
+  "prefs.keyHelp":
+    "サーバーのアドレスは、このブラウザの中の鍵に結び付いています。別のブラウザで同じアドレスを使うときや、ブラウザのデータを消すときのために、鍵を書き出しておけます。",
+  "prefs.exportKey": "鍵を書き出す",
+  "prefs.importKey": "鍵を読み込む",
+  "prefs.confirmImportKey": "このブラウザの鍵を、ファイルの鍵で置き換えますか？",
+  "prefs.about": "Shulker について",
+  "prefs.aboutText":
+    "Shulker は、Tidemark でブラウザのタブの中に Minecraft サーバーを動かし、1 台の中継（edge）を通してプレイヤーが参加できるようにします。Minecraft の公式の製品ではありません。Mojang や Microsoft が承認したものでも、関係するものでもありません。",
+  "prefs.source": "ソースコード",
+};
+
+const dictionaries: Record<Lang, Record<Key, string>> = { en, ja };
+const KEPT = "shulker.lang";
+
+function initial(): Lang {
+  const asked = new URLSearchParams(location.search).get("lang");
+  if (asked === "en" || asked === "ja") return asked;
+  const kept = localStorage.getItem(KEPT);
+  if (kept === "en" || kept === "ja") return kept;
+  return navigator.languages.some((l) => l.toLowerCase().startsWith("ja")) ? "ja" : "en";
+}
+
+const [lang, setLangSignal] = createSignal<Lang>(initial());
+document.documentElement.lang = lang();
+
+export { lang };
+
+export function setLang(l: Lang): void {
+  localStorage.setItem(KEPT, l);
+  document.documentElement.lang = l;
+  setLangSignal(l);
+}
+
+/** The words for `key` in the page's language, with `{name}` replaced by `vars`' values. */
+export function t(key: Key, vars: Record<string, string | number> = {}): string {
+  return dictionaries[lang()][key].replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`));
+}
+
+export const LANGS: { lang: Lang; label: string }[] = [
+  { lang: "en", label: "English" },
+  { lang: "ja", label: "日本語" },
+];

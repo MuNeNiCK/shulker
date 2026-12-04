@@ -181,3 +181,51 @@ export function status({ host, port, address, protocolVersion = 775 }) {
     socket.on("error", (e) => (clearTimeout(timer), no(e)));
   });
 }
+
+/** The web app, driven as a host drives it (in English): `url` the site. */
+export function host(page, url) {
+  const phase = () => page.getByTestId("phase").innerText();
+  return {
+    phase,
+    /** Make a server of `kind` and `version` (online mode off: the bot has no account); it starts at once. */
+    async create(kind, version) {
+      await page.goto(`${url}?lang=en#/servers/list`);
+      await page.getByTestId("new-server").click();
+      await page.getByTestId("create-kind").selectOption(kind);
+      const versions = page.getByTestId("create-version");
+      await versions.locator(`option[value="${version}"]`).waitFor({ state: "attached", timeout: 30_000 });
+      await versions.selectOption(version);
+      await page.locator('dialog input[name="online-mode"]').setChecked(false, { force: true });
+      await page.locator('dialog input[name="eula"]').setChecked(true, { force: true });
+      await page.getByTestId("create-submit").click();
+    },
+    /** Wait until the server runs: the seconds it took. */
+    async running(limit = 1800) {
+      const t = at();
+      let last = "";
+      for (;;) {
+        const p = await phase();
+        if (p !== last) say(`phase: ${(last = p)}`);
+        if (p === "Running") return +(at() - t).toFixed(1);
+        if (p === "Failed") throw new Error(`failed: ${await page.locator(".hero-text .error").innerText().catch(() => "")}`);
+        if (at() - t > limit) throw new Error(`not running in ${limit} s`);
+        await sleep(2000);
+      }
+    },
+    address: async () => (await page.getByTestId("address").innerText()).trim(),
+    players: () => page.getByTestId("players").innerText().catch(() => ""),
+    async stop() {
+      await page.getByTestId("play-button").click();
+      for (const until = at() + 600; (await phase()) !== "Stopped"; ) {
+        if (at() > until) throw new Error("not stopped in 10 minutes");
+        await sleep(1000);
+      }
+    },
+    async remove() {
+      page.once("dialog", (d) => d.accept());
+      await page.evaluate(() => (location.hash = "#/servers/list"));
+      await page.getByTestId("delete-server").first().click();
+      await sleep(1000);
+    },
+  };
+}

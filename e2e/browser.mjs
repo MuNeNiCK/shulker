@@ -7,7 +7,7 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { rmSync } from "node:fs";
-import { at, join, root, say, sleep, status } from "./lib.mjs";
+import { at, host, join, root, say, sleep, status } from "./lib.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(
@@ -45,54 +45,29 @@ const pageLog = [];
 page.on("console", (m) => pageLog.push(`${m.type()}: ${m.text()}`.slice(0, 300)));
 page.on("pageerror", (e) => pageLog.push(`error: ${e.message}`.slice(0, 300)));
 try {
-  await page.goto("http://localhost:5199/");
+  const ui = host(page, "http://localhost:5199/");
+  await ui.create(kind, version);
   result.isolated = await page.evaluate(() => crossOriginIsolated);
-  await page.getByText("サーバーを作る").first().waitFor();
-  await page.locator('.create select[name="kind"]').selectOption(kind);
-  const versions = page.locator('.create select[name="version"]');
-  await versions.locator(`option[value="${version}"]`).waitFor({ state: "attached", timeout: 30_000 });
-  await versions.selectOption(version);
-  // (the bot has no Minecraft account)
-  await page.locator('.create input[name="online-mode"]').uncheck();
-  await page.locator('.create input[name="eula"]').check();
-  await page.getByRole("button", { name: "作る", exact: true }).click();
-  const t = at();
   say("created; waiting for it to run");
-  let last = "";
-  for (;;) {
-    const phase = await page.locator(".detail .title .phase").innerText();
-    if (phase !== last) {
-      say(`phase: ${phase}`);
-      last = phase;
-    }
-    if (phase === "稼働中") break;
-    if (phase === "失敗") throw new Error(`failed: ${await page.locator(".detail-text").innerText().catch(() => "")}`);
-    if (at() - t > 1800) throw new Error("not running in 30 minutes");
-    await sleep(2000);
-  }
-  result.ready = +(at() - t).toFixed(1);
-  const address = (await page.locator(".address code").innerText()).trim();
+  result.ready = await ui.running();
+  const address = await ui.address();
   result.address = address;
   await sleep(2000);
-  const online = await status({ host: "127.0.0.1", port: JAVA, address });
-  result.online = online.version?.name;
+  result.online = (await status({ host: "127.0.0.1", port: JAVA, address })).version?.name;
   say(`running at ${address} (${result.online}) after ${result.ready} s`);
   const joining = join({ host: "127.0.0.1", port: JAVA, fakeHost: address, version });
   // (the page's player count, while the bot is in)
-  for (const until = at() + 300; !/プレイヤー 1 \//.test(await page.locator(".players").innerText().catch(() => "")); ) {
+  for (const until = at() + 300; !/Players 1 \//.test(await ui.players()); ) {
     if (at() > until) break;
     await sleep(2000);
   }
-  result.pagePlayers = await page.locator(".players").innerText().catch(() => "");
+  result.pagePlayers = await ui.players();
   result.join = await joining;
   say(`joined through the edge: ${JSON.stringify(result.join)}; the page said "${result.pagePlayers}"`);
-  await page.getByRole("button", { name: "停止", exact: true }).click();
-  for (const until = at() + 600; (await page.locator(".detail .title .phase").innerText()) !== "停止中"; ) {
-    if (at() > until) throw new Error("not stopped in 10 minutes");
-    await sleep(1000);
-  }
+  await ui.stop();
   result.offline = (await status({ host: "127.0.0.1", port: JAVA, address })).description?.text;
   say(`stopped; the edge says: ${result.offline}`);
+  await ui.remove();
 } catch (e) {
   result.error = String(e?.stack ?? e);
   await page.screenshot({ path: `/tmp/shulker-browser.png` }).catch(() => {});

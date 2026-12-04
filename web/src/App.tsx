@@ -1,12 +1,15 @@
-// The page: the servers this browser made, one to create, and the one shown (its address, players, settings, world,
-// console); the key the servers' names are held by.
+// The page, laid out as a game launcher: a rail of sections on the left (servers, tutorial, settings); in Servers, tabs
+// (play, my servers, console); the play tab a landscape with the server's name, and a bar with the server chooser, the
+// play button and the address.
 
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { For, Show, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
+import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 
+import { LOGO, blockIcon, drawLandscape } from "./art.ts";
 import { Edge } from "./edge.ts";
+import { LANGS, lang, setLang, t } from "./i18n.ts";
 import { type Phase, Runner } from "./runner.ts";
 import {
   DEFAULT_PROPERTIES,
@@ -19,27 +22,24 @@ import {
   removeServerFiles,
   saveServer,
 } from "./store.ts";
-import { KINDS, versionsOf } from "./versions.ts";
+import { Tutorial } from "./Tutorial.tsx";
+import { KINDS, kindLabel, versionsOf } from "./versions.ts";
 
-const PHASES: Record<Phase, string> = {
-  stopped: "停止中",
-  booting: "マシンを起動中",
-  installing: "サーバーを準備中",
-  starting: "サーバーを起動中",
-  running: "稼働中",
-  stopping: "停止中…",
-  failed: "失敗",
-};
+// The route: #/<section>/<tab>
+const route = () => location.hash.replace(/^#\/?/, "").split("/");
+const [path, setPath] = createSignal(route());
+window.addEventListener("hashchange", () => setPath(route()));
+const go = (to: string) => (location.hash = `#/${to}`);
 
 /** The settings the page offers (server.properties' keys). */
-const SETTINGS: { key: string; label: string; kind: "bool" | "number" | string[] }[] = [
-  { key: "online-mode", label: "正規版アカウントを確認する（オンラインモード）", kind: "bool" },
-  { key: "white-list", label: "ホワイトリストの人だけ入れる", kind: "bool" },
-  { key: "pvp", label: "PvP", kind: "bool" },
-  { key: "max-players", label: "最大人数", kind: "number" },
-  { key: "difficulty", label: "難易度", kind: ["peaceful", "easy", "normal", "hard"] },
-  { key: "gamemode", label: "ゲームモード", kind: ["survival", "creative", "adventure", "spectator"] },
-  { key: "view-distance", label: "描画距離", kind: "number" },
+const SETTINGS: { key: string; kind: "bool" | "number" | string[] }[] = [
+  { key: "online-mode", kind: "bool" },
+  { key: "white-list", kind: "bool" },
+  { key: "pvp", kind: "bool" },
+  { key: "max-players", kind: "number" },
+  { key: "difficulty", kind: ["peaceful", "easy", "normal", "hard"] },
+  { key: "gamemode", kind: ["survival", "creative", "adventure", "spectator"] },
+  { key: "view-distance", kind: "number" },
 ];
 
 const save = (blob: Blob, name: string) => {
@@ -59,11 +59,30 @@ const pick = (accept: string): Promise<File | undefined> =>
     input.click();
   });
 
+const phaseText = (p: Phase) => t(`phase.${p}` as Parameters<typeof t>[0]);
+const idle = (p: Phase) => p === "stopped" || p === "failed";
+
+function Icon(props: { kind: Kind; size?: number }) {
+  return <img class="block" src={blockIcon(props.kind)} width={props.size ?? 32} height={props.size ?? 32} alt="" />;
+}
+
+function Landscape(props: { seed: number }) {
+  let canvas: HTMLCanvasElement | undefined;
+  onSettled(() => {
+    if (canvas) drawLandscape(canvas, props.seed);
+  });
+  return <canvas class="landscape" ref={canvas} />;
+}
+
 function Console(props: { runner: Runner }) {
   let host: HTMLDivElement | undefined;
   onSettled(() => {
     if (!host) return;
-    const terminal = new Terminal({ fontSize: 13, scrollback: 5000 });
+    const terminal = new Terminal({
+      fontSize: 13,
+      scrollback: 5000,
+      theme: { background: "#121212", foreground: "#e0e0e0" },
+    });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host);
@@ -81,63 +100,72 @@ function Console(props: { runner: Runner }) {
   return <div class="console" ref={host} />;
 }
 
-function Settings(props: {
-  value: Record<string, string>;
-  disabled?: boolean;
-  onChange: (next: Record<string, string>) => void;
-}) {
+function Settings(props: { value: Record<string, string>; onChange: (next: Record<string, string>) => void }) {
   const set = (key: string, value: string) => props.onChange({ ...props.value, [key]: value });
+  const label = (key: string) => t(`settings.${key}` as Parameters<typeof t>[0]);
   return (
     <div class="settings">
       <For each={SETTINGS}>
         {(s) => (
-          <label class={s.kind === "bool" ? "check" : ""}>
-            <Show
-              when={s.kind === "bool"}
-              fallback={
-                <>
-                  <span>{s.label}</span>
-                  <Show
-                    when={Array.isArray(s.kind)}
-                    fallback={
-                      <input
-                        type="number"
-                        min="1"
-                        value={props.value[s.key] ?? ""}
-                        disabled={props.disabled}
-                        onChange={(e) => set(s.key, e.currentTarget.value)}
-                      />
-                    }
-                  >
-                    <select
-                      value={props.value[s.key]}
-                      disabled={props.disabled}
+          <Show
+            when={s.kind === "bool"}
+            fallback={
+              <label class="field">
+                <span>{label(s.key)}</span>
+                <Show
+                  when={Array.isArray(s.kind)}
+                  fallback={
+                    <input
+                      type="number"
+                      min="1"
+                      name={s.key}
+                      value={props.value[s.key] ?? ""}
                       onChange={(e) => set(s.key, e.currentTarget.value)}
-                    >
-                      <For each={s.kind as string[]}>{(o) => <option value={o}>{o}</option>}</For>
-                    </select>
-                  </Show>
-                </>
-              }
-            >
+                    />
+                  }
+                >
+                  <select name={s.key} value={props.value[s.key]} onChange={(e) => set(s.key, e.currentTarget.value)}>
+                    <For each={s.kind as string[]}>
+                      {(o) => <option value={o}>{t(`value.${o}` as Parameters<typeof t>[0])}</option>}
+                    </For>
+                  </select>
+                </Show>
+              </label>
+            }
+          >
+            <label class="toggle">
               <input
                 type="checkbox"
                 name={s.key}
                 checked={props.value[s.key] === "true"}
-                disabled={props.disabled}
                 onChange={(e) => set(s.key, String(e.currentTarget.checked))}
               />
-              <span>{s.label}</span>
-            </Show>
-          </label>
+              <span class="switch" />
+              <span>{label(s.key)}</span>
+            </label>
+          </Show>
         )}
       </For>
     </div>
   );
 }
 
-function Create(props: { onCreate: (c: ServerConfig) => void; onCancel: () => void }) {
-  const [label, setLabel] = createSignal("マイサーバー");
+/** A dialog shown as soon as it is made. */
+function Dialog(props: { title: string; onClose: () => void; children: unknown }) {
+  let dialog: HTMLDialogElement | undefined;
+  onSettled(() => {
+    dialog?.showModal();
+  });
+  return (
+    <dialog class="dialog" ref={dialog} onClose={() => props.onClose()}>
+      <h2>{props.title}</h2>
+      {props.children as never}
+    </dialog>
+  );
+}
+
+function CreateDialog(props: { onCreate: (c: ServerConfig) => void; onClose: () => void }) {
+  const [label, setLabel] = createSignal(t("create.defaultName"));
   const [kind, setKind] = createSignal<Kind>("paper");
   const [versions, setVersions] = createSignal<string[]>([]);
   const [version, setVersion] = createSignal("latest");
@@ -150,47 +178,73 @@ function Create(props: { onCreate: (c: ServerConfig) => void; onCancel: () => vo
     versionsOf(k).then(setVersions, () => setVersions([]));
   };
   versionsOf("paper").then(setVersions, () => {});
+  const eulaText = () => t("create.eula", { eula: "\u0000" }).split("\u0000");
   return (
-    <div class="panel create">
-      <h2>サーバーを作る</h2>
-      <label>
-        名前（自分用）
-        <input value={label()} onInput={(e) => setLabel(e.currentTarget.value)} />
-      </label>
-      <label>
-        種類
-        <select
-          name="kind"
-          value={kind()}
-          onChange={(e) => {
-            const k = e.currentTarget.value as Kind;
-            setKind(k);
-            load(k);
-          }}
-        >
-          <For each={KINDS}>{(k) => <option value={k.kind}>{k.label}</option>}</For>
-        </select>
-      </label>
-      <label>
-        バージョン
-        <select name="version" value={version()} onChange={(e) => setVersion(e.currentTarget.value)}>
-          <option value="latest">最新</option>
-          <For each={versions()}>{(v) => <option value={v}>{v}</option>}</For>
-        </select>
-      </label>
-      <Settings value={properties()} onChange={setProperties} />
-      <label class="check">
-        <input type="checkbox" name="eula" checked={eula()} onChange={(e) => setEula(e.currentTarget.checked)} />
-        <span>
-          <a href="https://www.minecraft.net/eula" target="_blank" rel="noreferrer">
-            Minecraft EULA
-          </a>
-          に同意する
-        </span>
-      </label>
-      <div class="row">
+    <Dialog title={t("create.title")} onClose={props.onClose}>
+      <div class="create">
+        <div class="create-head">
+          <Icon kind={kind()} size={64} />
+          <label class="field grow">
+            <span>{t("create.name")}</span>
+            <input name="label" value={label()} onInput={(e) => setLabel(e.currentTarget.value)} />
+          </label>
+        </div>
+        <div class="row2">
+          <label class="field">
+            <span>{t("create.kind")}</span>
+            <select
+              name="kind"
+              data-testid="create-kind"
+              value={kind()}
+              onChange={(e) => {
+                const k = e.currentTarget.value as Kind;
+                setKind(k);
+                load(k);
+              }}
+            >
+              <For each={KINDS}>
+                {(k) => (
+                  <option value={k.kind}>
+                    {k.label}
+                    {k.proxy ? ` (${t("create.proxy")})` : ""}
+                  </option>
+                )}
+              </For>
+            </select>
+          </label>
+          <label class="field">
+            <span>{t("create.version")}</span>
+            <select
+              name="version"
+              data-testid="create-version"
+              value={version()}
+              onChange={(e) => setVersion(e.currentTarget.value)}
+            >
+              <option value="latest">{t("create.latest")}</option>
+              <For each={versions()}>{(v) => <option value={v}>{v}</option>}</For>
+            </select>
+          </label>
+        </div>
+        <Settings value={properties()} onChange={setProperties} />
+        <label class="toggle">
+          <input type="checkbox" name="eula" checked={eula()} onChange={(e) => setEula(e.currentTarget.checked)} />
+          <span class="switch" />
+          <span>
+            {eulaText()[0]}
+            <a href="https://www.minecraft.net/eula" target="_blank" rel="noreferrer">
+              {t("create.eulaLink")}
+            </a>
+            {eulaText()[1]}
+          </span>
+        </label>
+      </div>
+      <footer>
+        <button class="mc" onClick={() => props.onClose()}>
+          {t("create.cancel")}
+        </button>
         <button
-          class="primary"
+          class="mc green"
+          data-testid="create-submit"
           disabled={!eula() || label().trim() === ""}
           onClick={() =>
             props.onCreate({
@@ -204,22 +258,186 @@ function Create(props: { onCreate: (c: ServerConfig) => void; onCancel: () => vo
             })
           }
         >
-          作る
+          {t("create.submit")}
         </button>
-        <button onClick={() => props.onCancel()}>やめる</button>
+      </footer>
+    </Dialog>
+  );
+}
+
+function SettingsDialog(props: { runner: Runner; onClose: () => void }) {
+  const [properties, setProperties] = createSignal(props.runner.config.properties);
+  return (
+    <Dialog title={`${t("settings.title")}: ${props.runner.config.label}`} onClose={props.onClose}>
+      <Show when={!idle(props.runner.phase[0]())}>
+        <p class="hint">{t("settings.nextStart")}</p>
+      </Show>
+      <Settings
+        value={properties()}
+        onChange={(next) => {
+          setProperties(next);
+          void props.runner.configure(next);
+        }}
+      />
+      <footer>
+        <button class="mc" onClick={() => props.onClose()}>
+          {t("settings.close")}
+        </button>
+      </footer>
+    </Dialog>
+  );
+}
+
+/** The play tab: the landscape, the server's name and state, and the bar below. */
+function PlayTab(props: {
+  runners: Runner[];
+  current: Runner | undefined;
+  edge: Edge;
+  onSelect: (id: string) => void;
+  onCreate: () => void;
+}) {
+  const [open, setOpen] = createSignal(false);
+  const [copied, setCopied] = createSignal(false);
+  const r = () => props.current;
+  const press = () => {
+    const runner = r();
+    if (!runner) return props.onCreate();
+    const p = runner.phase[0]();
+    if (idle(p)) void runner.start();
+    else if (p === "running") void runner.stop();
+  };
+  const buttonText = () => {
+    const runner = r();
+    if (!runner) return t("play.create");
+    const p = runner.phase[0]();
+    if (idle(p)) return t("play.button");
+    if (p === "running") return t("play.stop");
+    if (p === "stopping") return t("play.stopping");
+    return t("play.wait");
+  };
+  return (
+    <div class="play">
+      <div class="hero">
+        <Landscape seed={7} />
+        <div class="hero-text">
+          <Show
+            when={r()}
+            fallback={
+              <>
+                <h2 class="pixel">{t("play.noServers")}</h2>
+                <p>{t("play.noServersHint")}</p>
+              </>
+            }
+          >
+            {(runner) => (
+              <>
+                <h2 class="pixel">{runner().config.label}</h2>
+                <p class="sub">
+                  {kindLabel(runner().config.kind)} {runner().config.version === "latest" ? "" : runner().config.version}
+                </p>
+                <span class={`badge ${runner().phase[0]()}`} data-testid="phase">
+                  {phaseText(runner().phase[0]())}
+                </span>
+                <Show when={runner().status[0]()}>
+                  {(s) => (
+                    <p class="players" data-testid="players">
+                      {t("play.players", { online: s().online, max: s().max })}
+                      <Show when={s().players.length > 0}>: {s().players.join(", ")}</Show>
+                    </p>
+                  )}
+                </Show>
+                <Show when={runner().detail[0]()}>
+                  <p class="error">{runner().detail[0]()}</p>
+                </Show>
+                <Show when={["booting", "installing", "starting"].includes(runner().phase[0]())}>
+                  <p class="hint">{t("play.firstStart")}</p>
+                </Show>
+              </>
+            )}
+          </Show>
+        </div>
       </div>
+      <div class="playbar">
+        <div class="chooser">
+          <Show when={r()}>
+            {(runner) => (
+              <button class="chooser-button" onClick={() => setOpen(!open())}>
+                <Icon kind={runner().config.kind} />
+                <span>
+                  <strong>{runner().config.label}</strong>
+                  <small>
+                    {kindLabel(runner().config.kind)} {runner().config.version}
+                  </small>
+                </span>
+                <span class="caret">▾</span>
+              </button>
+            )}
+          </Show>
+          <Show when={open()}>
+            <div class="chooser-list">
+              <For each={props.runners}>
+                {(x) => (
+                  <button
+                    onClick={() => {
+                      props.onSelect(x.config.id);
+                      setOpen(false);
+                    }}
+                  >
+                    <Icon kind={x.config.kind} />
+                    <span>
+                      <strong>{x.config.label}</strong>
+                      <small>{phaseText(x.phase[0]())}</small>
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
+        <button
+          class={["play-button", { stop: r()?.phase[0]() === "running" }]}
+          data-testid="play-button"
+          disabled={!!r() && !idle(r()!.phase[0]()) && r()!.phase[0]() !== "running"}
+          onClick={press}
+        >
+          {buttonText()}
+        </button>
+        <div class="address-box">
+          <Show when={r()?.name[0]()}>
+            {(name) => (
+              <>
+                <small>{t("play.address")}</small>
+                <code data-testid="address">{props.edge.address(name())}</code>
+                <button
+                  class="mc small"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(props.edge.address(name()));
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  }}
+                >
+                  {copied() ? t("play.copied") : t("play.copy")}
+                </button>
+              </>
+            )}
+          </Show>
+        </div>
+      </div>
+      <p class="keep-open">{t("play.keepOpen")}</p>
     </div>
   );
 }
 
-function Detail(props: { runner: Runner; edge: Edge; onRemove: () => void }) {
-  const r = props.runner;
-  const [copied, setCopied] = createSignal(false);
+function ServersTab(props: {
+  runners: Runner[];
+  onCreate: () => void;
+  onPlay: (r: Runner) => void;
+  onSettings: (r: Runner) => void;
+  onRemove: (r: Runner) => void;
+}) {
   const [busy, setBusy] = createSignal("");
-  const [properties, setProperties] = createSignal(r.config.properties);
-  const stopped = () => ["stopped", "failed"].includes(r.phase[0]());
-  const work = async (label: string, job: () => Promise<void>) => {
-    setBusy(label);
+  const work = async (id: string, job: () => Promise<void>) => {
+    setBusy(id);
     try {
       await job();
     } catch (e) {
@@ -229,92 +447,148 @@ function Detail(props: { runner: Runner; edge: Edge; onRemove: () => void }) {
     }
   };
   return (
-    <div class="panel detail">
-      <div class="title">
-        <h2>{r.config.label}</h2>
-        <span class={`phase ${r.phase[0]()}`}>{PHASES[r.phase[0]()]}</span>
-        <small>
-          {r.config.kind} {r.config.version}
-        </small>
+    <div class="servers">
+      <div class="servers-head">
+        <h2 class="pixel">{t("servers.title")}</h2>
+        <button class="mc green" data-testid="new-server" onClick={() => props.onCreate()}>
+          + {t("servers.new")}
+        </button>
       </div>
-      <Show when={r.name[0]()}>
-        {(name) => (
-          <div class="address">
-            <span>アドレス</span>
-            <code>{props.edge.address(name())}</code>
-            <button
-              onClick={() => {
-                void navigator.clipboard.writeText(props.edge.address(name()));
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-            >
-              {copied() ? "コピーしました" : "コピー"}
-            </button>
-          </div>
-        )}
-      </Show>
-      <Show when={r.status[0]()}>
-        {(s) => (
-          <p class="players">
-            プレイヤー {s().online} / {s().max}
-            <Show when={s().players.length > 0}>：{s().players.join("、")}</Show>
-          </p>
-        )}
-      </Show>
-      <Show when={r.detail[0]()}>
-        <p class="detail-text">{r.detail[0]()}</p>
-      </Show>
-      <div class="row">
-        <Show
-          when={stopped()}
-          fallback={
-            <>
-              <button onClick={() => void r.stop()} disabled={r.phase[0]() === "stopping"}>
-                停止
+      <For each={props.runners}>
+        {(r) => (
+          <div class="server-row" data-testid="server-row">
+            <Icon kind={r.config.kind} size={40} />
+            <div class="server-info">
+              <strong>{r.config.label}</strong>
+              <small>
+                {kindLabel(r.config.kind)} {r.config.version} ·{" "}
+                {t("servers.created", { date: new Date(r.config.created).toLocaleDateString(lang()) })}
+              </small>
+            </div>
+            <span class={`badge ${r.phase[0]()}`}>{phaseText(r.phase[0]())}</span>
+            <div class="server-actions">
+              <button class="mc small green" disabled={!idle(r.phase[0]())} onClick={() => props.onPlay(r)}>
+                {t("play.button")}
+              </button>
+              <button class="mc small" onClick={() => props.onSettings(r)}>
+                {t("servers.edit")}
               </button>
               <button
+                class="mc small"
+                title={r.phase[0]() === "running" ? "" : t("servers.onlyRunning")}
                 disabled={r.phase[0]() !== "running" || busy() !== ""}
                 onClick={() =>
-                  void work("書き出し中…", async () => save(await r.exportWorld(), `${r.config.label}-world.tar.gz`))
+                  void work(r.config.id, async () => save(await r.exportWorld(), `${r.config.label}-world.tar.gz`))
                 }
               >
-                {busy() === "書き出し中…" ? busy() : "ワールドを書き出す"}
+                {busy() === r.config.id ? t("servers.exporting") : t("servers.export")}
               </button>
               <button
+                class="mc small"
+                title={r.phase[0]() === "running" ? "" : t("servers.onlyRunning")}
                 disabled={r.phase[0]() !== "running" || busy() !== ""}
                 onClick={() =>
-                  void work("入れ替え中…", async () => {
+                  void work(r.config.id, async () => {
                     const f = await pick(".tar.gz,.tgz,application/gzip");
-                    if (f && confirm("今のワールドを、このファイルのワールドで置き換えますか？")) await r.importWorld(f);
+                    if (f && confirm(t("servers.confirmImport"))) await r.importWorld(f);
                   })
                 }
               >
-                ワールドを入れる
+                {t("servers.import")}
               </button>
-            </>
-          }
-        >
-          <button class="primary" onClick={() => void r.start()}>
-            起動
+              <button
+                class="mc small red"
+                data-testid="delete-server"
+                disabled={!idle(r.phase[0]())}
+                onClick={() => props.onRemove(r)}
+              >
+                {t("servers.delete")}
+              </button>
+            </div>
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function ConsoleTab(props: { current: Runner | undefined }) {
+  return (
+    <div class="console-tab">
+      <Show when={props.current} fallback={<p class="hint">{t("play.noServers")}</p>}>
+        {(r) => (
+          <>
+            <div class="console-side">
+              <h3 class="pixel">{t("console.players")}</h3>
+              <Show when={r().status[0]()} fallback={<p class="hint">{t("console.stopped")}</p>}>
+                {(s) => (
+                  <Show when={s().players.length > 0} fallback={<p class="hint">{t("console.none")}</p>}>
+                    <ul>
+                      <For each={s().players}>{(p) => <li>{p}</li>}</For>
+                    </ul>
+                  </Show>
+                )}
+              </Show>
+            </div>
+            {/* (one console a runner: made again when another is shown) */}
+            <For each={[r()]}>{(x) => <Console runner={x} />}</For>
+          </>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+function SettingsPage() {
+  return (
+    <div class="prefs">
+      <h1 class="pixel">{t("prefs.title")}</h1>
+      <section class="card">
+        <h2>{t("prefs.language")}</h2>
+        <div class="row">
+          <For each={LANGS}>
+            {(l) => (
+              <button class={["mc", { green: lang() === l.lang }]} onClick={() => setLang(l.lang)}>
+                {l.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </section>
+      <section class="card">
+        <h2>{t("prefs.key")}</h2>
+        <p>{t("prefs.keyHelp")}</p>
+        <div class="row">
+          <button class="mc" onClick={() => void exportKey().then((b) => save(b, "shulker-key.json"))}>
+            {t("prefs.exportKey")}
           </button>
-          <button class="danger" onClick={() => props.onRemove()}>
-            削除
+          <button
+            class="mc"
+            onClick={() =>
+              void pick("application/json,.json").then(async (f) => {
+                if (!f || !confirm(t("prefs.confirmImportKey"))) return;
+                try {
+                  await importKey(f);
+                  location.reload();
+                } catch (e) {
+                  alert(e instanceof Error ? e.message : String(e));
+                }
+              })
+            }
+          >
+            {t("prefs.importKey")}
           </button>
-        </Show>
-      </div>
-      <details>
-        <summary>設定{stopped() ? "" : "（次の起動から）"}</summary>
-        <Settings
-          value={properties()}
-          onChange={(next) => {
-            setProperties(next);
-            void r.configure(next);
-          }}
-        />
-      </details>
-      <p class="note">タブを開いている間だけ遊べます。閉じるとサーバーは止まります。</p>
-      <Console runner={r} />
+        </div>
+      </section>
+      <section class="card">
+        <h2>{t("prefs.about")}</h2>
+        <p>{t("prefs.aboutText")}</p>
+        <p>
+          <a href="https://github.com/MuNeNiCK/shulker" target="_blank" rel="noreferrer">
+            {t("prefs.source")}
+          </a>
+        </p>
+      </section>
     </div>
   );
 }
@@ -323,8 +597,11 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
   const edge = props.edge;
   const [runners, setRunners] = createSignal(props.initial.map((c) => new Runner(c, edge)));
   const [selected, setSelected] = createSignal<string | undefined>(props.initial[0]?.id);
-  const [creating, setCreating] = createSignal(props.initial.length === 0);
-  const current = createMemo(() => runners().find((r) => r.config.id === selected()));
+  const [creating, setCreating] = createSignal(false);
+  const [editing, setEditing] = createSignal<Runner | undefined>();
+  const current = createMemo(() => runners().find((r) => r.config.id === selected()) ?? runners()[0]);
+  const section = () => path()[0] || "servers";
+  const tab = () => (section() === "servers" ? path()[1] || "play" : "");
 
   const create = async (c: ServerConfig) => {
     await saveServer(c);
@@ -332,81 +609,119 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
     setRunners([...runners(), r]);
     setSelected(c.id);
     setCreating(false);
+    go("servers/play");
     void r.start();
   };
   const remove = async (r: Runner) => {
-    if (!confirm(`「${r.config.label}」とそのワールドを消しますか？`)) return;
+    if (!confirm(t("servers.confirmDelete", { name: r.config.label }))) return;
     await deleteServer(r.config.id);
     await removeServerFiles(r.config.id);
     setRunners(runners().filter((x) => x !== r));
-    setSelected(runners()[0]?.config.id);
+    if (selected() === r.config.id) setSelected(runners()[0]?.config.id);
   };
-  const busy = () => runners().some((r) => !["stopped", "failed"].includes(r.phase[0]()));
-  const leave = (e: BeforeUnloadEvent) => {
-    if (busy()) e.preventDefault();
+  window.addEventListener("beforeunload", (e) => {
+    if (runners().some((r) => !idle(r.phase[0]()))) e.preventDefault();
+  });
+  // (a section's link to a part of the tutorial: #/tutorial/<part>)
+  const scrollTutorial = () => {
+    const part = path()[1];
+    if (section() === "tutorial" && part) document.getElementById(`tutorial-${part}`)?.scrollIntoView();
   };
-  window.addEventListener("beforeunload", leave);
-  onCleanup(() => window.removeEventListener("beforeunload", leave));
 
   return (
-    <div class="app">
-      <header>
-        <h1>Shulker</h1>
-        <span class={["edge", { on: edge.connected[0]() }]}>{edge.connected[0]() ? "edge に接続中" : "edge 未接続"}</span>
+    <div class="launcher">
+      <nav class="rail">
+        <a class="logo" href="#/servers/play" title="Shulker">
+          <span innerHTML={LOGO} />
+          <span class="pixel">Shulker</span>
+        </a>
+        <a class={["rail-item", { on: section() === "servers" }]} href="#/servers/play">
+          <Show when={current()} fallback={<span class="rail-icon">▣</span>}>
+            {(r) => <Icon kind={r().config.kind} size={24} />}
+          </Show>
+          <span>{t("nav.servers")}</span>
+        </a>
+        <a class={["rail-item", { on: section() === "tutorial" }]} href="#/tutorial">
+          <span class="rail-icon">?</span>
+          <span>{t("nav.tutorial")}</span>
+        </a>
         <span class="spacer" />
-        <button title="別のブラウザでもアドレスを使えるように、鍵をファイルに書き出す" onClick={() => void exportKey().then((b) => save(b, "shulker-key.json"))}>
-          鍵を書き出す
-        </button>
-        <button
-          title="書き出した鍵を読み込む（このブラウザの鍵と置き換わる）"
-          onClick={() =>
-            void pick("application/json,.json").then(async (f) => {
-              if (!f || !confirm("このブラウザの鍵を、ファイルの鍵で置き換えますか？")) return;
-              try {
-                await importKey(f);
-                location.reload();
-              } catch (e) {
-                alert(e instanceof Error ? e.message : String(e));
-              }
-            })
-          }
-        >
-          鍵を読み込む
-        </button>
-      </header>
-      <main>
-        <aside>
-          <For each={runners()}>
-            {(r) => (
-              <button
-                class={["server", { selected: selected() === r.config.id }]}
-                onClick={() => {
-                  setSelected(r.config.id);
-                  setCreating(false);
-                }}
-              >
-                <strong>{r.config.label}</strong>
-                <small>
-                  {r.config.kind} {r.config.version}
-                </small>
-                <span class={`phase ${r.phase[0]()}`}>{PHASES[r.phase[0]()]}</span>
+        <div class="lang-switch">
+          <For each={LANGS}>
+            {(l) => (
+              <button class={{ on: lang() === l.lang }} onClick={() => setLang(l.lang)}>
+                {l.lang.toUpperCase()}
               </button>
             )}
           </For>
-          <button class="add" onClick={() => setCreating(true)}>
-            ＋ サーバーを作る
-          </button>
-        </aside>
-        <section>
-          <Show when={creating()}>
-            <Create onCreate={(c) => void create(c)} onCancel={() => setCreating(false)} />
-          </Show>
-          {/* (one Detail a runner: made again when another is shown) */}
-          <For each={!creating() && current() ? [current()!] : []}>
-            {(r) => <Detail runner={r} edge={edge} onRemove={() => void remove(r)} />}
-          </For>
-        </section>
+        </div>
+        <a class={["rail-item", { on: section() === "settings" }]} href="#/settings">
+          <span class="rail-icon">⚙︎</span>
+          <span>{t("nav.settings")}</span>
+        </a>
+      </nav>
+      <main class="main">
+        <Show when={section() === "servers"}>
+          <header class="topbar">
+            <h1 class="pixel">Shulker</h1>
+            <nav class="tabs">
+              <a class={{ on: tab() === "play" }} href="#/servers/play">
+                {t("tab.play")}
+              </a>
+              <a class={{ on: tab() === "list" }} href="#/servers/list" data-testid="tab-servers">
+                {t("tab.servers")}
+              </a>
+              <a class={{ on: tab() === "console" }} href="#/servers/console">
+                {t("tab.console")}
+              </a>
+            </nav>
+            <span class={["edge-pill", { on: edge.connected[0]() }]}>
+              {edge.connected[0]() ? t("edge.on") : t("edge.off")}
+            </span>
+          </header>
+          <div class="tab-body">
+            <Show when={tab() === "play"}>
+              <PlayTab
+                runners={runners()}
+                current={current()}
+                edge={edge}
+                onSelect={setSelected}
+                onCreate={() => setCreating(true)}
+              />
+            </Show>
+            <Show when={tab() === "list"}>
+              <ServersTab
+                runners={runners()}
+                onCreate={() => setCreating(true)}
+                onPlay={(r) => {
+                  setSelected(r.config.id);
+                  go("servers/play");
+                  void r.start();
+                }}
+                onSettings={(r) => setEditing(r)}
+                onRemove={(r) => void remove(r)}
+              />
+            </Show>
+            <Show when={tab() === "console"}>
+              <ConsoleTab current={current()} />
+            </Show>
+          </div>
+        </Show>
+        <Show when={section() === "tutorial"}>
+          <div class="page" ref={() => queueMicrotask(scrollTutorial)}>
+            <Tutorial />
+          </div>
+        </Show>
+        <Show when={section() === "settings"}>
+          <div class="page">
+            <SettingsPage />
+          </div>
+        </Show>
       </main>
+      <Show when={creating()}>
+        <CreateDialog onCreate={(c) => void create(c)} onClose={() => setCreating(false)} />
+      </Show>
+      <Show when={editing()}>{(r) => <SettingsDialog runner={r()} onClose={() => setEditing(undefined)} />}</Show>
     </div>
   );
 }

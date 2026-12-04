@@ -46,7 +46,7 @@ export async function versionsOf(kind: Kind): Promise<string[]> {
   }
 }
 
-export const KINDS: { kind: Kind; label: string }[] = [
+export const KINDS: { kind: Kind; label: string; proxy?: boolean }[] = [
   { kind: "paper", label: "Paper" },
   { kind: "vanilla", label: "Vanilla" },
   { kind: "purpur", label: "Purpur" },
@@ -55,6 +55,8 @@ export const KINDS: { kind: Kind; label: string }[] = [
   { kind: "quilt", label: "Quilt" },
   { kind: "forge", label: "Forge" },
   { kind: "neoforge", label: "NeoForge" },
-  { kind: "velocity", label: "Velocity（プロキシ）" },
-  { kind: "bungeecord", label: "BungeeCord（プロキシ）" },
+  { kind: "velocity", label: "Velocity", proxy: true },
+  { kind: "bungeecord", label: "BungeeCord", proxy: true },
 ];
+
+export const kindLabel = (k: Kind) => KINDS.find((x) => x.kind === k)?.label ?? k;

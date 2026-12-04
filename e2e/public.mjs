@@ -5,7 +5,8 @@
 //
 //   node e2e/public.mjs [KIND VERSION]      (default: paper 26.1.2; SITE: another site)
 import { createRequire } from "node:module";
-import { at, join, say, sleep, status } from "./lib.mjs";
+import { mkdirSync } from "node:fs";
+import { at, host, join, root, say, sleep, status } from "./lib.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(
@@ -21,46 +22,43 @@ const page = await browser.newPage();
 const pageLog = [];
 page.on("console", (m) => pageLog.push(`${m.type()}: ${m.text()}`.slice(0, 300)));
 page.on("pageerror", (e) => pageLog.push(`error: ${e.message}`.slice(0, 300)));
-const phase = () => page.locator(".detail .title .phase").innerText();
 try {
-  await page.goto(SITE);
+  const ui = host(page, SITE);
+  await ui.create(kind, version);
   result.isolated = await page.evaluate(() => crossOriginIsolated);
-  await page.locator('.create select[name="kind"]').selectOption(kind);
-  const versions = page.locator('.create select[name="version"]');
-  await versions.locator(`option[value="${version}"]`).waitFor({ state: "attached", timeout: 30_000 });
-  await versions.selectOption(version);
-  // (the bot has no Minecraft account)
-  await page.locator('.create input[name="online-mode"]').uncheck();
-  await page.locator('.create input[name="eula"]').check();
-  await page.getByRole("button", { name: "作る", exact: true }).click();
-  const t = at();
-  let last = "";
-  for (;;) {
-    const p = await phase();
-    if (p !== last) say(`phase: ${(last = p)}`);
-    if (p === "稼働中") break;
-    if (p === "失敗") throw new Error(`failed: ${await page.locator(".detail-text").innerText().catch(() => "")}`);
-    if (at() - t > 1800) throw new Error("not running in 30 minutes");
-    await sleep(2000);
-  }
-  result.ready = +(at() - t).toFixed(1);
-  const address = (await page.locator(".address code").innerText()).trim();
+  result.ready = await ui.running();
+  const address = await ui.address();
   result.address = address;
   await sleep(2000);
   result.online = (await status({ host: address, port: 25565, address })).version?.name;
   say(`running at ${address} (${result.online}) ${result.ready} s after "create"`);
-  result.join = await join({ host: address, port: 25565, version });
-  say(`joined at ${address}: ${JSON.stringify(result.join)}`);
-  await page.getByRole("button", { name: "停止", exact: true }).click();
-  for (const until = at() + 600; (await phase()) !== "停止中"; ) {
-    if (at() > until) throw new Error("not stopped in 10 minutes");
-    await sleep(1000);
+  const joining = join({ host: address, port: 25565, version });
+  // (the screens while the bot plays: the play tab, my servers, the console)
+  for (const until = at() + 300; !/Players 1 \//.test(await ui.players()); ) {
+    if (at() > until) break;
+    await sleep(2000);
   }
+  mkdirSync(`${root}e2e/out/screens`, { recursive: true });
+  await page.screenshot({ path: `${root}e2e/out/screens/public-play-running.png` });
+  // (only the hash changes: a new address would reload the page, and the tab's server with it)
+  const hash = (h) => page.evaluate((x) => (location.hash = x), h);
+  await hash("#/servers/list");
+  await sleep(1500);
+  await page.screenshot({ path: `${root}e2e/out/screens/public-servers.png` });
+  await page.locator(".lang-switch button", { hasText: "JA" }).click();
+  await hash("#/servers/console");
+  await sleep(2500);
+  await page.screenshot({ path: `${root}e2e/out/screens/public-console-ja.png` });
+  await page.locator(".lang-switch button", { hasText: "EN" }).click();
+  await hash("#/servers/play");
+  await sleep(1500);
+  result.join = await joining;
+  say(`joined at ${address}: ${JSON.stringify(result.join)}`);
+  await ui.stop();
   result.offline = (await status({ host: address, port: 25565, address })).description?.text;
   say(`stopped; the edge says: ${result.offline}`);
   // (the server and its world are removed from this browser)
-  page.on("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "削除", exact: true }).click();
+  await ui.remove();
 } catch (e) {
   result.error = String(e?.stack ?? e);
   await page.screenshot({ path: "/tmp/shulker-public.png" }).catch(() => {});
