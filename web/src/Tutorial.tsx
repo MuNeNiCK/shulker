@@ -33,7 +33,7 @@ const EN: { title: string; lead: string; sections: Section[] } = {
       title: "Make a server (for the host)",
       steps: [
         "Open the Servers page and press “New server”.",
-        "Choose the server software and its version. Paper is a good choice for most worlds; Vanilla is Mojang's own server; Fabric, Quilt, Forge and NeoForge are for mods.",
+        "Choose the server software and its version. Paper is a good choice for most Java Edition worlds; Vanilla is Mojang's own server; Fabric, Quilt, Forge and NeoForge are for mods. Bedrock (BDS) is Mojang's server for Bedrock Edition (phones, tablets, Windows).",
         "Give it a name (only you see it), read and agree to the Minecraft EULA, and press “Create”.",
         "The server starts at once. The first start makes the world and takes a few minutes; later starts are faster.",
         "When the status says “Running”, copy the address next to the play button and send it to your friends.",
@@ -49,6 +49,17 @@ const EN: { title: string; lead: string; sections: Section[] } = {
         "Choose the server in the list and press “Join Server”.",
       ],
       text: ["Players do not need Shulker or any mod: the usual Minecraft is enough."],
+    },
+    {
+      id: "join-bedrock",
+      title: "Join a Bedrock server (for players)",
+      steps: [
+        "Start Minecraft (Bedrock Edition: Windows, Android, iPhone or iPad), of the same version as the server.",
+        "Open “Play”, then the “Servers” tab, and press “Add Server”.",
+        "Give it any name, paste the address into “Server Address”, leave the port at 19132, and press “Save”.",
+        "Choose the server and press “Join Server”.",
+      ],
+      text: ["Switch, PlayStation and Xbox cannot add servers of their own, so they cannot join."],
     },
     {
       id: "online",
@@ -93,8 +104,8 @@ const EN: { title: string; lead: string; sections: Section[] } = {
           "The server runs inside the browser, several times slower than on a computer of its own. Fewer players and a smaller view distance help.",
         ],
         [
-          "Players on Switch, PlayStation, Xbox or phones cannot join",
-          "Shulker runs Java Edition servers for now. Bedrock Edition is planned.",
+          "Players of the other edition cannot join",
+          "Java Edition and Bedrock Edition cannot play together: a Java Edition server takes Java Edition players, a Bedrock (BDS) server Bedrock Edition players.",
         ],
       ],
     },
@@ -118,7 +129,7 @@ const JA: typeof EN = {
       title: "サーバーを作る（ホスト）",
       steps: [
         "「サーバー」の画面で「新しいサーバー」を押します。",
-        "サーバーの種類とバージョンを選びます。ふつうは Paper がおすすめです。Vanilla は Mojang 公式のサーバー、Fabric・Quilt・Forge・NeoForge は Mod を使うときのものです。",
+        "サーバーの種類とバージョンを選びます。Java Edition なら、ふつうは Paper がおすすめです。Vanilla は Mojang 公式のサーバー、Fabric・Quilt・Forge・NeoForge は Mod を使うときのものです。Bedrock (BDS) は Bedrock Edition（スマホ、タブレット、Windows）用の Mojang 公式のサーバーです。",
         "名前を付け（自分にだけ見えます）、Minecraft EULA を読んで同意し、「作成」を押します。",
         "サーバーはすぐに起動します。初回はワールドを作るので数分かかります。2 回目からは速くなります。",
         "状態が「稼働中」になったら、プレイボタンの右にあるアドレスをコピーして、友だちに送ります。",
@@ -134,6 +145,17 @@ const JA: typeof EN = {
         "一覧からサーバーを選んで「サーバーに接続」を押します。",
       ],
       text: ["プレイヤーは Shulker も Mod も要りません。いつもの Minecraft だけで参加できます。"],
+    },
+    {
+      id: "join-bedrock",
+      title: "Bedrock のサーバーに参加する（プレイヤー）",
+      steps: [
+        "サーバーと同じバージョンの Minecraft（Bedrock Edition：Windows、Android、iPhone、iPad）を起動します。",
+        "「遊ぶ」を開き、「サーバー」タブで「サーバーを追加」を押します。",
+        "名前は何でもかまいません。「サーバーアドレス」にアドレスを貼り付け、ポートは 19132 のままにして「保存」を押します。",
+        "サーバーを選んで「サーバーに参加」を押します。",
+      ],
+      text: ["Switch・PlayStation・Xbox はサーバーを自分で追加できないため、参加できません。"],
     },
     {
       id: "online",
@@ -178,8 +200,8 @@ const JA: typeof EN = {
           "サーバーはブラウザの中で動いているので、専用のパソコンより何倍も遅くなります。人数を減らしたり、描画距離を短くしたりすると軽くなります。",
         ],
         [
-          "Switch・PlayStation・Xbox・スマホから入れない",
-          "今の Shulker は Java Edition のサーバーだけです。Bedrock Edition は対応を予定しています。",
+          "別のエディションの人が入れない",
+          "Java Edition と Bedrock Edition は一緒に遊べません。Java Edition のサーバーには Java Edition の人が、Bedrock (BDS) のサーバーには Bedrock Edition の人が参加できます。",
         ],
       ],
     },

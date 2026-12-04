@@ -10,11 +10,11 @@ export interface GuestLink {
   close(): void;
 }
 
-/** Carry `stream` to a connection `connect` opens; the stream is closed if it cannot be opened. */
-export async function carry(stream: PlayerStream, connect: () => Promise<GuestLink>): Promise<void> {
+/** Carry `stream` to a connection `connect` opens for it; the stream is closed if it cannot be opened. */
+export async function carry(stream: PlayerStream, connect: (stream: PlayerStream) => Promise<GuestLink>): Promise<void> {
   let link: GuestLink;
   try {
-    link = await connect();
+    link = await connect(stream);
   } catch {
     stream.close();
     return;

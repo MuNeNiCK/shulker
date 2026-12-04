@@ -6,15 +6,15 @@ import { createSignal } from "solid-js";
 import { type GuestLink, carry } from "./carry.ts";
 import { EDGE } from "./config.ts";
 import { hostKey } from "./store.ts";
-import { NAME_OK, Tunnel } from "./tunnel.ts";
+import { NAME_OK, type PlayerStream, Tunnel } from "./tunnel.ts";
 
 const RETRY_MS = [1000, 2000, 5000, 10000, 30000];
 
 export class Edge {
   private tunnel: Tunnel | undefined;
   private connecting: Promise<Tunnel> | undefined;
-  /** name → how to reach that server's port */
-  private readonly routes = new Map<string, () => Promise<GuestLink>>();
+  /** name → how to reach that server's port for a player */
+  private readonly routes = new Map<string, (stream: PlayerStream) => Promise<GuestLink>>();
   private failures = 0;
   readonly connected = createSignal(false);
   /** the domain the names are under, once the edge said it */
@@ -65,7 +65,7 @@ export class Edge {
   }
 
   /** Take `name`'s players to the server `connect` reaches. */
-  async hold(name: string, connect: () => Promise<GuestLink>): Promise<void> {
+  async hold(name: string, connect: (stream: PlayerStream) => Promise<GuestLink>): Promise<void> {
     this.routes.set(name, connect);
     const t = await this.open();
     const [answer] = await t.claim([name]);

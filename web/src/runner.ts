@@ -8,7 +8,9 @@ import { createSignal } from "solid-js";
 import { CPUS, EDGE, HEAP_MIB, IMAGE, MEMORY_MIB } from "./config.ts";
 import type { Edge } from "./edge.ts";
 import { t } from "./i18n.ts";
-import { askStatus, type ServerStatus } from "./status.ts";
+import { proxyHeader } from "./proxy.ts";
+import { KIND_BEDROCK } from "./tunnel.ts";
+import { askBedrockStatus, askStatus, type ServerStatus } from "./status.ts";
 import { type ServerConfig, saveServer } from "./store.ts";
 
 export type Phase = "stopped" | "booting" | "installing" | "starting" | "running" | "stopping" | "failed";
@@ -16,10 +18,21 @@ export type Phase = "stopped" | "booting" | "installing" | "starting" | "running
 /** What the console keeps for a terminal attached later. */
 const HISTORY_BYTES = 512 * 1024;
 
+/** Bedrock Dedicated Server's names for the settings the page offers. */
+const BEDROCK_KEYS: Record<string, string | null> = { motd: "server-name", "white-list": "allow-list", pvp: null };
+
 const properties = (c: ServerConfig) =>
   Object.entries({ motd: `${c.label} (Shulker)`, ...c.properties })
+    .flatMap(([k, v]): [string, string][] => {
+      if (c.kind !== "bedrock" || !(k in BEDROCK_KEYS)) return [[k, v]];
+      const key = BEDROCK_KEYS[k];
+      return key ? [[key, v]] : [];
+    })
     .map(([k, v]) => `${k}=${String(v).replace(/[\r\n]/g, " ")}`)
     .join("\n") + "\n";
+
+/** The port of Shulker's relay for Bedrock players, in the guest. */
+const BEDROCK_RELAY = 19133;
 
 /** How often the page asks a running server for its players. */
 const STATUS_MS = 10_000;
@@ -42,6 +55,8 @@ export class Runner {
   private input: ((data: string) => void) | undefined;
   /** what the console said since the server was started, without colours */
   private said = "";
+  /** the server reads a PROXY protocol header before each connection (this run) */
+  private proxyProtocol = false;
   /** lets go of the lock that keeps this server to one tab */
   private unlock: (() => void) | undefined;
 
@@ -137,9 +152,16 @@ export class Runner {
       await vm.start();
       await this.agent(vm);
       const c = this.config;
+      // (what the image's scripts do beyond the first image's)
+      const features = await vm.readFile("/opt/shulker/features").then(
+        (b) => new TextDecoder().decode(b).split("\n"),
+        () => [] as string[],
+      );
+      const proxy = features.includes("proxy-protocol") && ["paper", "folia", "purpur"].includes(c.kind);
       await vm.writeFile(
         "/etc/shulker/server.env",
-        `SHULKER_KIND=${c.kind}\nSHULKER_VERSION=${c.version}\nSHULKER_BUILD=${c.build}\nSHULKER_EULA=true\nSHULKER_HEAP_MB=${HEAP_MIB}\n`,
+        `SHULKER_KIND=${c.kind}\nSHULKER_VERSION=${c.version}\nSHULKER_BUILD=${c.build}\nSHULKER_EULA=true\nSHULKER_HEAP_MB=${HEAP_MIB}\n` +
+          (proxy ? "SHULKER_PROXY_PROTOCOL=true\n" : ""),
       );
       await vm.writeFile("/etc/shulker/server.properties", properties(c));
       this.set("installing");
@@ -179,15 +201,24 @@ export class Runner {
     if (!vm || !name) return;
     this.set("running");
     clearInterval(this.polling);
+    this.proxyProtocol = await vm.readFile("/run/shulker/proxy-protocol").then(
+      () => true,
+      () => false,
+    );
     const ask = () =>
-      askStatus(() => vm.port(25565).connect()).then(
+      (this.config.kind === "bedrock"
+        ? askBedrockStatus(() => vm.port(19132).udp())
+        : askStatus(() => this.connect(vm))
+      ).then(
         (s) => this.status[1](s),
         () => {},
       );
     void ask();
     this.polling = setInterval(() => void ask(), STATUS_MS);
     try {
-      await this.edge.hold(name, () => vm.port(25565).connect());
+      await this.edge.hold(name, (stream) =>
+        stream.kind === KIND_BEDROCK ? vm.port(BEDROCK_RELAY).connect() : this.connect(vm, stream.peer),
+      );
     } catch (e) {
       this.detail[1](e instanceof Error ? e.message : String(e));
     }
@@ -201,6 +232,13 @@ export class Runner {
     if (this.config.name) this.edge.release(this.config.name);
     // (the power button: the guest stops the server, which saves its world, then powers off)
     await vm.shutdown();
+  }
+
+  /** A connection to the server's port: for a player at `peer` (as the edge saw it), or the page's own. */
+  private async connect(vm: Machine, peer?: string) {
+    const link = await vm.port(25565).connect();
+    if (this.proxyProtocol) link.send(proxyHeader(peer));
+    return link;
   }
 
   /** Its settings changed: kept, and used from its next start. */

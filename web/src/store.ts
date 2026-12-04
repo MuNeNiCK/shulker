@@ -9,7 +9,8 @@ export type Kind =
   | "fabric"
   | "quilt"
   | "forge"
-  | "neoforge";
+  | "neoforge"
+  | "bedrock";
 
 export interface ServerConfig {
   id: string;

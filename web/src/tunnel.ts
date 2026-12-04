@@ -18,6 +18,7 @@ const PIECE = 16 * 1024;
 const CLAIM_CONTEXT = new TextEncoder().encode("shulker-claim:");
 
 export const KIND_JAVA = 1;
+export const KIND_BEDROCK = 2;
 export const NAME_OK = 0;
 export const NAME_TAKEN = 1;
 export const NAME_INVALID = 2;

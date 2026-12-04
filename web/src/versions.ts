@@ -38,6 +38,9 @@ export async function versionsOf(kind: Kind): Promise<string[]> {
       const g = await json("https://meta.quiltmc.org/v3/versions/game");
       return (g as { version: string; stable: boolean }[]).filter((v) => v.stable).map((v) => v.version);
     }
+    case "bedrock":
+      // (Bedrock Dedicated Server: the newest; its list is not open to pages)
+      return [];
     default:
       return minecraftReleases();
   }
@@ -52,6 +55,7 @@ export const KINDS: { kind: Kind; label: string }[] = [
   { kind: "quilt", label: "Quilt" },
   { kind: "forge", label: "Forge" },
   { kind: "neoforge", label: "NeoForge" },
+  { kind: "bedrock", label: "Bedrock (BDS)" },
 ];
 
 export const kindLabel = (k: Kind) => KINDS.find((x) => x.kind === k)?.label ?? k;

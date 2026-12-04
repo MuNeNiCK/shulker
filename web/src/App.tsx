@@ -595,6 +595,8 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
   const [creating, setCreating] = createSignal(false);
   const [editing, setEditing] = createSignal<Runner | undefined>();
   const current = createMemo(() => runners().find((r) => r.config.id === selected()) ?? runners()[0]);
+  // (the tests read the servers in a development build)
+  if (import.meta.env.MODE === "development") Object.assign(window, { shulker: { runners } });
   const section = () => path()[0] || "servers";
   const tab = () => (section() === "servers" ? path()[1] || "play" : "");
 

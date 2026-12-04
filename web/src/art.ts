@@ -107,6 +107,7 @@ const BLOCKS: Record<Kind, [string, string, string]> = {
   quilt: ["#a57de8", "#8a5fd4", "#6a3fb4"],
   forge: ["#5a5a5a", "#454545", "#333333"],
   neoforge: ["#f0893d", "#d86f26", "#a8531a"],
+  bedrock: ["#6b6b6b", "#4a4a4a", "#2a2a2a"],
 };
 
 const icons = new Map<Kind, string>();
