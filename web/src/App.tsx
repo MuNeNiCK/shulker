@@ -8,6 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 
 import { BOOK, GEAR, LOGO, blockIcon, drawLandscape } from "./art.ts";
+import { IMAGE } from "./config.ts";
 import { Edge } from "./edge.ts";
 import { LANGS, lang, setLang, t } from "./i18n.ts";
 import { type Phase, Runner } from "./runner.ts";
@@ -247,6 +248,7 @@ function CreateDialog(props: { onCreate: (c: ServerConfig) => void; onClose: () 
               version: version(),
               build: "latest",
               properties: properties(),
+              image: IMAGE,
               created: Date.now(),
             })
           }
@@ -720,6 +722,14 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
 }
 
 export async function boot(root: HTMLElement, render: (app: () => unknown, root: HTMLElement) => void) {
-  const servers = await listServers();
+  // (a server made before servers kept their image was made on the first image, the one this build names)
+  const servers = await Promise.all(
+    (await listServers()).map(async (c) => {
+      if (c.image) return c;
+      const kept = { ...c, image: IMAGE };
+      await saveServer(kept);
+      return kept;
+    }),
+  );
   render(() => <App edge={new Edge()} initial={servers} />, root);
 }

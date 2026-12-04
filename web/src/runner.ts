@@ -7,6 +7,7 @@ import { createSignal } from "solid-js";
 
 import { CPUS, EDGE, HEAP_MIB, IMAGE, MEMORY_MIB } from "./config.ts";
 import type { Edge } from "./edge.ts";
+import { t } from "./i18n.ts";
 import { askStatus, type ServerStatus } from "./status.ts";
 import { type ServerConfig, saveServer } from "./store.ts";
 
@@ -41,6 +42,8 @@ export class Runner {
   private input: ((data: string) => void) | undefined;
   /** what the console said since the server was started, without colours */
   private said = "";
+  /** lets go of the lock that keeps this server to one tab */
+  private unlock: (() => void) | undefined;
 
   constructor(config: ServerConfig, edge: Edge) {
     this.config = config;
@@ -81,9 +84,27 @@ export class Runner {
     };
   }
 
+  /** Hold this server's lock (its disk is used by one tab at a time): false if another tab holds it. */
+  private lock(): Promise<boolean> {
+    return new Promise((resolve) => {
+      void navigator.locks.request(`shulker-server-${this.config.id}`, { ifAvailable: true }, (held) => {
+        if (!held) {
+          resolve(false);
+          return;
+        }
+        resolve(true);
+        return new Promise<void>((release) => (this.unlock = release));
+      });
+    });
+  }
+
   async start(): Promise<void> {
     const phase = this.phase[0]();
     if (phase !== "stopped" && phase !== "failed") return;
+    if (!(await this.lock())) {
+      this.set("failed", t("error.otherTab"));
+      return;
+    }
     this.set("booting");
     this.said = "";
     try {
@@ -96,7 +117,9 @@ export class Runner {
         kind: "x86_64-light",
         cpus: CPUS,
         memoryMib: MEMORY_MIB,
-        disks: [{ image: IMAGE, lazy: true, at: opfs(`shulker/servers/${this.config.id}/disk.qcow2`) }],
+        disks: [
+          { image: this.config.image ?? IMAGE, lazy: true, at: opfs(`shulker/servers/${this.config.id}/disk.qcow2`) },
+        ],
         net: { relay: `${EDGE}/v1/wisp/` },
       });
       this.vm = vm;
@@ -124,8 +147,14 @@ export class Runner {
       if (r.code !== 0) throw new Error(new TextDecoder().decode(r.stderr) || "the server did not start");
     } catch (e) {
       this.set("failed", e instanceof Error ? e.message : String(e));
-      this.vm?.stop();
+      if (this.vm) this.vm.stop();
+      else this.release();
     }
+  }
+
+  private release(): void {
+    this.unlock?.();
+    this.unlock = undefined;
   }
 
   /** Wait until the guest agent answers. */
@@ -229,6 +258,7 @@ export class Runner {
   }
 
   private async gone(why: string): Promise<void> {
+    this.release();
     clearInterval(this.polling);
     this.status[1](undefined);
     if (this.config.name) this.edge.release(this.config.name);
