@@ -303,6 +303,11 @@ pub async fn connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                     break;
                 }
             }
+            Some(Frame::Release(names)) if key.is_some() => {
+                for n in names {
+                    registry.let_go(n, &host);
+                }
+            }
             Some(Frame::Data { stream, data }) if key.is_some() => host.data(stream, data.to_vec()),
             Some(Frame::Credit { stream, bytes }) if key.is_some() => host.credit(stream, bytes),
             Some(Frame::Close { stream, .. }) if key.is_some() => host.end(stream),

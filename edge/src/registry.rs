@@ -192,6 +192,14 @@ impl Registry {
         Some(name)
     }
 
+    /// `host` holds `name` no more (if it held it): the name is offline.
+    pub fn let_go(&self, name: &str, host: &Arc<Host>) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.online.get(name).is_some_and(|h| Arc::ptr_eq(h, host)) {
+            inner.online.remove(name);
+        }
+    }
+
     /// `host` is gone: the names it held are offline.
     pub fn release(&self, host: &Arc<Host>) {
         let mut inner = self.inner.lock().unwrap();
@@ -234,6 +242,13 @@ mod tests {
         );
         assert!(matches!(r.lookup(&name), Lookup::Online(h) if Arc::ptr_eq(&h, &b)));
         assert!(matches!(r.lookup("zzzzzz"), Lookup::Unknown));
+        r.let_go(&name, &a);
+        assert!(
+            matches!(r.lookup(&name), Lookup::Online(h) if Arc::ptr_eq(&h, &b)),
+            "not a's to let go"
+        );
+        r.let_go(&name, &b);
+        assert!(matches!(r.lookup(&name), Lookup::Offline));
     }
 
     #[test]

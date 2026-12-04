@@ -6,6 +6,7 @@
 pub const HELLO: u8 = 0x01;
 pub const CLAIM: u8 = 0x02;
 pub const NAMES: u8 = 0x03;
+pub const RELEASE: u8 = 0x04;
 pub const OPEN: u8 = 0x10;
 pub const DATA: u8 = 0x11;
 pub const CREDIT: u8 = 0x12;
@@ -43,6 +44,8 @@ pub enum Frame<'a> {
     },
     /// the claimed names in order, then the new ones
     Names(Vec<(u8, &'a str)>),
+    /// the tab holds these names no more (their servers stopped): players are answered "offline"
+    Release(Vec<&'a str>),
     Open {
         stream: u32,
         kind: u8,
@@ -130,6 +133,13 @@ impl<'a> Frame<'a> {
                     short(&mut o, name);
                 }
             }
+            Frame::Release(names) => {
+                o.push(RELEASE);
+                o.push(names.len().min(255) as u8);
+                for n in names.iter().take(255) {
+                    short(&mut o, n);
+                }
+            }
             Frame::Open {
                 stream,
                 kind,
@@ -192,6 +202,10 @@ impl<'a> Frame<'a> {
                         .collect::<Option<Vec<_>>>()?,
                 )
             }
+            RELEASE => {
+                let n = r.u8()?;
+                Frame::Release((0..n).map(|_| r.short()).collect::<Option<Vec<_>>>()?)
+            }
             OPEN => Frame::Open {
                 stream: r.u32()?,
                 kind: r.u8()?,
@@ -236,6 +250,7 @@ mod tests {
                 new: 1,
             },
             Frame::Names(vec![(NAME_OK, "k3x9q2"), (NAME_TAKEN, "abcdef")]),
+            Frame::Release(vec!["k3x9q2"]),
             Frame::Open {
                 stream: 9,
                 kind: KIND_JAVA,

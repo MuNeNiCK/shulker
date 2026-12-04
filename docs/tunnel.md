@@ -9,6 +9,7 @@ is a length byte and that many bytes of UTF-8.
 | HELLO  | 0x01 | edge | nonce (32 bytes), the domain the names are under (UTF-8, the rest) |
 | CLAIM  | 0x02 | tab  | key (32), signature (64), count (1), count × short string (names), new (1) |
 | NAMES  | 0x03 | edge | count (1), count × (status (1), short string) |
+| RELEASE | 0x04 | tab | count (1), count × short string (names) |
 | OPEN   | 0x10 | edge | stream (4), kind (1: Java), short string (name), short string (the player's address) |
 | DATA   | 0x11 | both | stream (4), bytes (the rest) |
 | CREDIT | 0x12 | both | stream (4), bytes (4) |
@@ -25,6 +26,8 @@ is a length byte and that many bytes of UTF-8.
   the edge gave (or no new name could be given, with an empty name).
 - A name is held by the last tunnel that claimed it. When another tunnel of the same key claims it, the edge sends the
   first one a NAMES with that name and status 1, unasked.
+- RELEASE lets go of names the tab holds (their servers stopped): the edge answers their players "offline" until a
+  tunnel claims them again. The names stay the key's.
 - The edge gives a name back after 90 days in which no tunnel claimed it.
 
 ## Streams

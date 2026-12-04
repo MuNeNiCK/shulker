@@ -20,7 +20,8 @@ const WAIT: Duration = Duration::from_secs(10);
 /// The most bytes of a handshake packet (an address of 255 characters, Forge's marks after it).
 const HANDSHAKE_MAX: usize = 2048;
 
-pub const OFFLINE: &str = "This server is offline: its host's browser tab is closed.";
+pub const OFFLINE: &str =
+    "This server is offline: its host has not started it, or has closed its browser tab.";
 pub const UNKNOWN: &str = "There is no server at this address.";
 
 #[derive(Debug, PartialEq, Eq)]
