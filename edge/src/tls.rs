@@ -1,9 +1,12 @@
 //! The edge's own TLS for its WebSockets: one certificate for its name (`edge.<domain>`), from Let's Encrypt by the
-//! DNS-01 challenge (the TXT record made and removed through Cloudflare's API), kept in the data directory, renewed 30
-//! days before it ends and put in place without a restart.
+//! HTTP-01 challenge (the edge answers it itself on its plain HTTP port, which takes port 80 at its address: the
+//! servers' wildcard record names the edge too), kept in the data directory, renewed 30 days before it ends and put in
+//! place without a restart. Until there is one, the TLS port refuses handshakes, and it is asked for again every 5
+//! minutes.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use instant_acme::{
@@ -17,6 +20,11 @@ use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
 /// Renew when the certificate has less than this left.
 const RENEW_BEFORE: u64 = 30 * 24 * 60 * 60;
+/// How often the edge looks at its certificate (and asks again, when it has none).
+const LOOK: Duration = Duration::from_secs(300);
+
+/// The HTTP-01 challenges being answered: token -> key authorization.
+pub type Challenges = Arc<Mutex<HashMap<String, String>>>;
 
 pub struct Acme {
     /// the name the certificate is for
@@ -25,10 +33,9 @@ pub struct Acme {
     pub dir: PathBuf,
     /// the ACME directory (Let's Encrypt's)
     pub directory: String,
-    /// a Cloudflare API token that may edit the DNS of the zone the name is in
-    pub cloudflare_token: String,
+    /// what the plain HTTP side answers at /.well-known/acme-challenge/<token>
+    pub challenges: Challenges,
 }
-
 /// The certificate in use, swapped when renewed.
 #[derive(Debug)]
 pub struct Current(RwLock<Option<Arc<CertifiedKey>>>);
@@ -73,41 +80,38 @@ impl Acme {
         .ok()
     }
 
-    /// The certificate in use from now on (kept, or obtained now), and a task that renews it.
-    pub async fn start(self) -> Result<Arc<Current>, String> {
+    /// The certificate in use from now on: the one kept, or none until one is obtained; a task obtains and renews it.
+    pub fn start(self) -> Arc<Current> {
         let current = Arc::new(Current(RwLock::new(None)));
-        let until = match self.kept() {
-            Some((c, until)) if until > crate::registry::now() + RENEW_BEFORE => {
-                *current.0.write().unwrap() = Some(Arc::new(c));
-                until
-            }
-            _ => {
-                let (c, until) = self.obtain().await?;
-                *current.0.write().unwrap() = Some(Arc::new(c));
-                until
-            }
-        };
-        eprintln!("shulker-edge: TLS for {} until {}", self.name, until);
+        if let Some((c, until)) = self.kept() {
+            *current.0.write().unwrap() = Some(Arc::new(c));
+            eprintln!("shulker-edge: TLS for {} until {until}", self.name);
+        }
         let held = current.clone();
         tokio::spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_secs(12 * 3600)).await;
                 let left = self
                     .kept()
                     .map_or(0, |(_, u)| u.saturating_sub(crate::registry::now()));
-                if left > RENEW_BEFORE {
-                    continue;
-                }
-                match self.obtain().await {
-                    Ok((c, until)) => {
-                        *held.0.write().unwrap() = Some(Arc::new(c));
-                        eprintln!("shulker-edge: TLS for {} renewed, until {until}", self.name);
+                if left <= RENEW_BEFORE {
+                    match self.obtain().await {
+                        Ok((c, until)) => {
+                            *held.0.write().unwrap() = Some(Arc::new(c));
+                            eprintln!(
+                                "shulker-edge: TLS for {}: a certificate until {until}",
+                                self.name
+                            );
+                        }
+                        Err(e) => eprintln!(
+                            "shulker-edge: TLS for {}: no certificate yet: {e}",
+                            self.name
+                        ),
                     }
-                    Err(e) => eprintln!("shulker-edge: TLS for {}: not renewed: {e}", self.name),
                 }
+                tokio::time::sleep(LOOK).await;
             }
         });
-        Ok(current)
+        current
     }
 
     async fn account(&self) -> Result<Account, String> {
@@ -144,8 +148,7 @@ impl Acme {
             .new_order(&NewOrder::new(&[Identifier::Dns(self.name.clone())]))
             .await
             .map_err(|e| format!("the order: {e}"))?;
-        let cloudflare = Cloudflare::new(&self.cloudflare_token, &self.name).await?;
-        let mut records = Vec::new();
+        let mut tokens = Vec::new();
         let mut authorizations = order.authorizations();
         while let Some(result) = authorizations.next().await {
             let mut authz = result.map_err(|e| format!("the authorization: {e}"))?;
@@ -153,20 +156,25 @@ impl Acme {
                 continue;
             }
             let mut challenge = authz
-                .challenge(ChallengeType::Dns01)
-                .ok_or("no DNS-01 challenge offered")?;
-            let value = challenge.key_authorization().dns_value();
-            let record = format!("_acme-challenge.{}", self.name);
-            records.push(cloudflare.add_txt(&record, &value).await?);
-            cloudflare.wait_visible(&record, &value).await;
+                .challenge(ChallengeType::Http01)
+                .ok_or("no HTTP-01 challenge offered")?;
+            let answer = challenge.key_authorization().as_str().to_owned();
+            self.challenges
+                .lock()
+                .unwrap()
+                .insert(challenge.token.clone(), answer);
+            tokens.push(challenge.token.clone());
             challenge
                 .set_ready()
                 .await
                 .map_err(|e| format!("the challenge: {e}"))?;
         }
         let ready = order.poll_ready(&RetryPolicy::default()).await;
-        for id in &records {
-            cloudflare.remove(id).await;
+        {
+            let mut answers = self.challenges.lock().unwrap();
+            for t in &tokens {
+                answers.remove(t);
+            }
         }
         match ready {
             Ok(OrderStatus::Ready) => {}
@@ -185,102 +193,6 @@ impl Acme {
         std::fs::write(&key, &key_pem).map_err(|e| format!("{}: {e}", key.display()))?;
         std::fs::write(&crt, &chain_pem).map_err(|e| format!("{}: {e}", crt.display()))?;
         certified(&chain_pem, &key_pem)
-    }
-}
-
-/// The DNS of the Cloudflare zone a name is in.
-struct Cloudflare {
-    http: reqwest::Client,
-    token: String,
-    zone: String,
-}
-
-const API: &str = "https://api.cloudflare.com/client/v4";
-
-impl Cloudflare {
-    /// The zone `name` is in: the longest of its parent domains the token sees.
-    async fn new(token: &str, name: &str) -> Result<Cloudflare, String> {
-        let http = reqwest::Client::new();
-        let labels: Vec<&str> = name.split('.').collect();
-        for start in 0..labels.len().saturating_sub(1) {
-            let candidate = labels[start..].join(".");
-            let r: serde_json::Value = http
-                .get(format!("{API}/zones"))
-                .query(&[("name", candidate.as_str())])
-                .bearer_auth(token)
-                .send()
-                .await
-                .and_then(|r| r.error_for_status())
-                .map_err(|e| format!("Cloudflare: {e}"))?
-                .json()
-                .await
-                .map_err(|e| format!("Cloudflare: {e}"))?;
-            if let Some(id) = r["result"][0]["id"].as_str() {
-                return Ok(Cloudflare {
-                    http,
-                    token: token.to_owned(),
-                    zone: id.to_owned(),
-                });
-            }
-        }
-        Err(format!("Cloudflare: no zone of {name} is this token's"))
-    }
-
-    async fn add_txt(&self, name: &str, value: &str) -> Result<String, String> {
-        let r: serde_json::Value = self
-            .http
-            .post(format!("{API}/zones/{}/dns_records", self.zone))
-            .bearer_auth(&self.token)
-            .json(&serde_json::json!({ "type": "TXT", "name": name, "content": value, "ttl": 60 }))
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(|e| format!("Cloudflare: the TXT record: {e}"))?
-            .json()
-            .await
-            .map_err(|e| format!("Cloudflare: {e}"))?;
-        r["result"]["id"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| format!("Cloudflare: the TXT record: {r}"))
-    }
-
-    async fn remove(&self, id: &str) {
-        let _ = self
-            .http
-            .delete(format!("{API}/zones/{}/dns_records/{id}", self.zone))
-            .bearer_auth(&self.token)
-            .send()
-            .await;
-    }
-
-    /// Wait (2 minutes at most) until a public resolver answers the record with the value.
-    async fn wait_visible(&self, name: &str, value: &str) {
-        for _ in 0..24 {
-            let seen = async {
-                let r: serde_json::Value = self
-                    .http
-                    .get("https://cloudflare-dns.com/dns-query")
-                    .query(&[("name", name), ("type", "TXT")])
-                    .header("accept", "application/dns-json")
-                    .send()
-                    .await
-                    .ok()?
-                    .json()
-                    .await
-                    .ok()?;
-                Some(
-                    r["Answer"]
-                        .as_array()?
-                        .iter()
-                        .any(|a| a["data"].as_str().is_some_and(|d| d.contains(value))),
-                )
-            };
-            if seen.await == Some(true) {
-                return;
-            }
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        }
     }
 }
 

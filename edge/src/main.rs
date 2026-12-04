@@ -21,11 +21,12 @@ use tokio::net::TcpListener;
 
 const USAGE: &str = "shulker-edge [--http ADDRESS:PORT] [--java ADDRESS:PORT] [--domain DOMAIN] [--names FILE]
              [--allow-origin ORIGIN]... [--resolver ADDRESS:PORT] [--quiet]
-             [--https ADDRESS:PORT --cloudflare-token-file FILE [--tls-dir DIR] [--acme URL]]
+             [--https ADDRESS:PORT [--tls-dir DIR] [--acme URL]]
 
-  --http          the tunnels (/v1/host) and the servers' way out (/v1/wisp/), without TLS (127.0.0.1:8787)
-  --https         the same over the edge's own TLS, for edge.DOMAIN: its certificate from Let's Encrypt (DNS-01
-                  through Cloudflare: the token may edit the zone's DNS), kept in --tls-dir (.) and renewed
+  --http          the tunnels (/v1/host) and the servers' way out (/v1/wisp/), without TLS (127.0.0.1:8787); with
+                  --https, the ACME challenges too (it must take port 80 of the edge's address)
+  --https         the same over the edge's own TLS, for edge.DOMAIN: its certificate from Let's Encrypt (HTTP-01),
+                  kept in --tls-dir (.) and renewed
   --acme          the ACME directory                       (https://acme-v02.api.letsencrypt.org/directory)
   --java          Java Edition players                                                     (0.0.0.0:25565)
   --domain        the servers' addresses are <name>.DOMAIN                                 (shulker.munenick.me)
@@ -43,7 +44,6 @@ async fn main() -> ExitCode {
     let mut resolver: SocketAddr = "1.1.1.1:53".parse().unwrap();
     let mut verbose = true;
     let mut https_at: Option<SocketAddr> = None;
-    let mut token_file: Option<PathBuf> = None;
     let mut tls_dir = PathBuf::from(".");
     let mut acme = "https://acme-v02.api.letsencrypt.org/directory".to_owned();
     let mut args = std::env::args().skip(1);
@@ -66,10 +66,6 @@ async fn main() -> ExitCode {
             }
             "--resolver" => value().parse().map(|v| resolver = v).is_ok(),
             "--https" => value().parse().map(|v| https_at = Some(v)).is_ok(),
-            "--cloudflare-token-file" => {
-                token_file = Some(PathBuf::from(value()));
-                true
-            }
             "--tls-dir" => {
                 tls_dir = PathBuf::from(value());
                 true
@@ -88,10 +84,6 @@ async fn main() -> ExitCode {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
-    }
-    if https_at.is_some() != token_file.is_some() {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
     }
     let registry = match registry::Registry::open(Some(names.clone())) {
         Ok(r) => Arc::new(r),
@@ -114,30 +106,16 @@ async fn main() -> ExitCode {
     // post-quantum key exchange, which rustls now marks; it builds with no C toolchain beyond cc)
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let https = match (https_at, token_file) {
-        (Some(at), Some(file)) => {
-            let token = match std::fs::read_to_string(&file) {
-                Ok(t) => t.trim().to_owned(),
-                Err(e) => {
-                    eprintln!("shulker-edge: {}: {e}", file.display());
-                    return ExitCode::FAILURE;
-                }
-            };
-            let current = match (tls::Acme {
+    let challenges: tls::Challenges = Default::default();
+    let https = match https_at {
+        Some(at) => {
+            let current = tls::Acme {
                 name: format!("edge.{domain}"),
                 dir: tls_dir,
                 directory: acme,
-                cloudflare_token: token,
-            })
-            .start()
-            .await
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("shulker-edge: TLS: {e}");
-                    return ExitCode::FAILURE;
-                }
-            };
+                challenges: challenges.clone(),
+            }
+            .start();
             match TcpListener::bind(at).await {
                 Ok(l) => Some((l, tls::acceptor(current))),
                 Err(e) => {
@@ -146,7 +124,7 @@ async fn main() -> ExitCode {
                 }
             }
         }
-        _ => None,
+        None => None,
     };
     let domain: Arc<str> = domain.into();
     let state = Arc::new(http::State {
@@ -154,6 +132,7 @@ async fn main() -> ExitCode {
         domain: domain.clone(),
         policy: Arc::new(wisp::Policy::standard(resolver)),
         origins: (!origins.is_empty()).then_some(origins),
+        challenges,
         verbose,
     });
     eprintln!(

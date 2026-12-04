@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# The edge's image (docker build edge/): shulker-edge, its WebSockets on 8080 (and on 8443 over its own TLS, given --https
-# and a Cloudflare token), Java Edition players on 25565, the names and the certificate in /data (a volume).
+# The edge's image (docker build edge/): shulker-edge, its WebSockets on 8080 (and on 8443 over its own TLS, given
+# --https: 8080 must then take port 80 of its address), Java players on 25565, the names and the certificate in /data.
 
 FROM rust:1-trixie AS build
 WORKDIR /src

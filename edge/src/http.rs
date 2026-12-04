@@ -29,6 +29,8 @@ pub struct State {
     pub policy: Arc<Policy>,
     /// the page origins served (none: every page)
     pub origins: Option<Vec<String>>,
+    /// the ACME HTTP-01 challenges the edge answers (its own certificate's)
+    pub challenges: crate::tls::Challenges,
     pub verbose: bool,
 }
 
@@ -153,6 +155,13 @@ async fn request<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     };
     let upgrade = header("upgrade").is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
     if !upgrade {
+        if let Some(token) = path.strip_prefix("/.well-known/acme-challenge/") {
+            let answer = state.challenges.lock().unwrap().get(token).cloned();
+            return match answer {
+                Some(a) => plain(&mut tcp, "200 OK", &a).await,
+                None => plain(&mut tcp, "404 Not Found", "not here").await,
+            };
+        }
         return match path.as_str() {
             "/healthz" => plain(&mut tcp, "200 OK", "ok").await,
             _ => plain(&mut tcp, "404 Not Found", "not here").await,
