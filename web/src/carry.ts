@@ -10,13 +10,22 @@ export interface GuestLink {
   close(): void;
 }
 
+/** A refusal to carry a stream, with the CLOSE's reason the edge is told. */
+export class NotTaken extends Error {
+  readonly reason: number;
+  constructor(reason: number) {
+    super("not taken");
+    this.reason = reason;
+  }
+}
+
 /** Carry `stream` to a connection `connect` opens for it; the stream is closed if it cannot be opened. */
 export async function carry(stream: PlayerStream, connect: (stream: PlayerStream) => Promise<GuestLink>): Promise<void> {
   let link: GuestLink;
   try {
     link = await connect(stream);
-  } catch {
-    stream.close();
+  } catch (e) {
+    stream.close(e instanceof NotTaken ? e.reason : 0);
     return;
   }
   let open = true;

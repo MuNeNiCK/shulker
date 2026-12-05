@@ -19,6 +19,13 @@ const CLAIM_CONTEXT = new TextEncoder().encode("shulker-claim:");
 
 export const KIND_JAVA = 1;
 export const KIND_BEDROCK = 2;
+/** Bedrock's NetherNet signaling: an HTTP request to the guest's TCP 19132 */
+export const KIND_SIGNAL = 3;
+/** Bedrock's NetherNet media: the guest's UDP port (u16, big-endian), then datagrams each its length then its bytes */
+export const KIND_WEBRTC = 4;
+/** A stream's close: the end; the server does not take this kind of player */
+export const CLOSE_END = 0;
+export const CLOSE_NOT_TAKEN = 2;
 export const NAME_OK = 0;
 export const NAME_TAKEN = 1;
 export const NAME_INVALID = 2;
@@ -39,7 +46,8 @@ export interface PlayerStream {
   send(bytes: Uint8Array): void;
   /** what the player sends, and null at the end */
   onData(listener: (bytes: Uint8Array | null) => void): void;
-  close(): void;
+  /** end the stream, saying why (CLOSE_END by default) */
+  close(reason?: number): void;
 }
 
 /** A key the names are held by: Ed25519, kept by the page (IndexedDB) or the program. */
@@ -122,10 +130,10 @@ class Stream implements PlayerStream {
     if (piece !== null && piece.length > 0) this.tunnel.post(join([[CREDIT], u32(this.id), u32(piece.length)]));
   }
 
-  close(): void {
+  close(reason = 0): void {
     if (this.ended) return;
     this.ended = true;
-    this.tunnel.post(join([[CLOSE], u32(this.id), [0]]));
+    this.tunnel.post(join([[CLOSE], u32(this.id), [reason]]));
     this.tunnel.forget(this.id);
   }
 }

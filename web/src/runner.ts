@@ -9,7 +9,9 @@ import { CPUS, EDGE, HEAP_MIB, IMAGE, MEMORY_MIB } from "./config.ts";
 import type { Edge } from "./edge.ts";
 import { t } from "./i18n.ts";
 import { proxyHeader } from "./proxy.ts";
-import { KIND_BEDROCK } from "./tunnel.ts";
+import { NotTaken } from "./carry.ts";
+import { datagramLink } from "./datagrams.ts";
+import { CLOSE_NOT_TAKEN, KIND_BEDROCK, KIND_SIGNAL, KIND_WEBRTC } from "./tunnel.ts";
 import { askStatus, type ServerStatus } from "./status.ts";
 import { type ServerConfig, saveServer } from "./store.ts";
 
@@ -42,8 +44,10 @@ function within<T>(ms: number, why: string, p: Promise<T>): Promise<T> {
   });
 }
 
-/** The port of Shulker's relay for Bedrock players, in the guest. */
+/** The port of Shulker's relay for Bedrock's RakNet players, in the guest. */
 const BEDROCK_RELAY = 19133;
+/** The TCP port of the server's NetherNet signaling (BDS's, or Geyser's), in the guest. */
+const BEDROCK_SIGNALING = 19132;
 
 /** How often the page asks a running server for its players. */
 const STATUS_MS = 10_000;
@@ -262,9 +266,20 @@ export class Runner {
       this.polling = setInterval(() => void ask(), STATUS_MS);
     }
     try {
-      await this.edge.hold(name, (stream) =>
-        stream.kind === KIND_BEDROCK ? vm.port(BEDROCK_RELAY).connect() : this.connect(vm, stream.peer),
-      );
+      await this.edge.hold(name, async (stream) => {
+        switch (stream.kind) {
+          case KIND_BEDROCK:
+            // (RakNet players: Geyser takes them, through Shulker's relay; BDS speaks NetherNet only)
+            if (this.config.kind === "bedrock") throw new NotTaken(CLOSE_NOT_TAKEN);
+            return vm.port(BEDROCK_RELAY).connect();
+          case KIND_SIGNAL:
+            return vm.port(BEDROCK_SIGNALING).connect();
+          case KIND_WEBRTC:
+            return datagramLink((port) => vm.port(port).udp());
+          default:
+            return this.connect(vm, stream.peer);
+        }
+      });
     } catch (e) {
       this.detail[1](e instanceof Error ? e.message : String(e));
     }
