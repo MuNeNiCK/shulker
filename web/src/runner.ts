@@ -10,7 +10,7 @@ import type { Edge } from "./edge.ts";
 import { t } from "./i18n.ts";
 import { proxyHeader } from "./proxy.ts";
 import { KIND_BEDROCK } from "./tunnel.ts";
-import { askBedrockStatus, askStatus, type ServerStatus } from "./status.ts";
+import { askStatus, type ServerStatus } from "./status.ts";
 import { type ServerConfig, saveServer } from "./store.ts";
 
 export type Phase = "stopped" | "booting" | "installing" | "starting" | "running" | "stopping" | "failed";
@@ -55,6 +55,10 @@ export class Runner {
   private input: ((data: string) => void) | undefined;
   /** what the console said since the server was started, without colours */
   private said = "";
+  /** the console's last line, not ended yet */
+  private line = "";
+  /** a Bedrock server's players, as its console says them (its answer to a ping does not) */
+  private bedrockPlayers = new Set<string>();
   /** the server reads a PROXY protocol header before each connection (this run) */
   private proxyProtocol = false;
   /** lets go of the lock that keeps this server to one tab */
@@ -77,15 +81,41 @@ export class Runner {
     this.historyBytes += data.length;
     while (this.historyBytes > HISTORY_BYTES && this.history.length > 1) this.historyBytes -= this.history.shift()!.length;
     this.screen?.write(data);
-    this.said += new TextDecoder().decode(data).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+    const text = new TextDecoder().decode(data).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+    this.said += text;
+    if (this.config.kind === "bedrock") this.bedrockLines(text);
     if (this.said.length > 65536) this.said = this.said.slice(-32768);
     const phase = this.phase[0]();
     if (phase === "installing" && /\[shulker\] starting/.test(this.said)) this.set("starting");
-    if (phase === "starting" && /Done \(\d|Listening on \/|Server started\./.test(this.said)) void this.ready();
+    if (phase === "starting" && /Done \([\d.,]+s\)! For help|Listening on \/|Server started\./.test(this.said)) void this.ready();
     if (/\[shulker\] [^\n]*(?:no such|has no|does not match|unknown server kind|no build|no server)[^\n]*/.test(this.said) && phase !== "failed") {
       const line = this.said.match(/\[shulker\] ([^\n]*)/g)?.at(-1) ?? "";
       this.set("failed", line.replace("[shulker] ", ""));
     }
+  }
+
+  /** Bedrock Dedicated Server's "Player connected: NAME, xuid: ..." and "Player disconnected: NAME, ...". */
+  private bedrockLines(text: string): void {
+    const lines = (this.line + text).split(/\r?\n/);
+    this.line = lines.pop() ?? "";
+    let changed = false;
+    for (const l of lines) {
+      const m = /Player (connected|disconnected): ([^,]+),/.exec(l);
+      if (!m) continue;
+      if (m[1] === "connected") this.bedrockPlayers.add(m[2]);
+      else this.bedrockPlayers.delete(m[2]);
+      changed = true;
+    }
+    if (changed && this.phase[0]() === "running") this.bedrockStatus();
+  }
+
+  private bedrockStatus(): void {
+    this.status[1]({
+      online: this.bedrockPlayers.size,
+      max: Number(this.config.properties["max-players"]) || 10,
+      players: [...this.bedrockPlayers],
+      version: "",
+    });
   }
 
   /** Show the console in `terminal` (what it said so far first); returns a function that hides it. */
@@ -122,6 +152,8 @@ export class Runner {
     }
     this.set("booting");
     this.said = "";
+    this.line = "";
+    this.bedrockPlayers.clear();
     try {
       if (!this.config.name) {
         this.config = { ...this.config, name: await this.edge.newName() };
@@ -158,10 +190,12 @@ export class Runner {
         () => [] as string[],
       );
       const proxy = features.includes("proxy-protocol") && ["paper", "folia", "purpur"].includes(c.kind);
+      const geyser = features.includes("geyser") && !!c.geyser && ["paper", "purpur"].includes(c.kind);
       await vm.writeFile(
         "/etc/shulker/server.env",
         `SHULKER_KIND=${c.kind}\nSHULKER_VERSION=${c.version}\nSHULKER_BUILD=${c.build}\nSHULKER_EULA=true\nSHULKER_HEAP_MB=${HEAP_MIB}\n` +
-          (proxy ? "SHULKER_PROXY_PROTOCOL=true\n" : ""),
+          (proxy ? "SHULKER_PROXY_PROTOCOL=true\n" : "") +
+          (geyser ? "SHULKER_GEYSER=true\n" : ""),
       );
       await vm.writeFile("/etc/shulker/server.properties", properties(c));
       this.set("installing");
@@ -205,16 +239,17 @@ export class Runner {
       () => true,
       () => false,
     );
-    const ask = () =>
-      (this.config.kind === "bedrock"
-        ? askBedrockStatus(() => vm.port(19132).udp())
-        : askStatus(() => this.connect(vm))
-      ).then(
-        (s) => this.status[1](s),
-        () => {},
-      );
-    void ask();
-    this.polling = setInterval(() => void ask(), STATUS_MS);
+    if (this.config.kind === "bedrock") {
+      this.bedrockStatus();
+    } else {
+      const ask = () =>
+        askStatus(() => this.connect(vm)).then(
+          (s) => this.status[1](s),
+          () => {},
+        );
+      void ask();
+      this.polling = setInterval(() => void ask(), STATUS_MS);
+    }
     try {
       await this.edge.hold(name, (stream) =>
         stream.kind === KIND_BEDROCK ? vm.port(BEDROCK_RELAY).connect() : this.connect(vm, stream.peer),
@@ -242,8 +277,8 @@ export class Runner {
   }
 
   /** Its settings changed: kept, and used from its next start. */
-  async configure(properties: Record<string, string>): Promise<void> {
-    this.config = { ...this.config, properties };
+  async configure(properties: Record<string, string>, geyser = this.config.geyser): Promise<void> {
+    this.config = { ...this.config, properties, geyser };
     await saveServer(this.config);
   }
 

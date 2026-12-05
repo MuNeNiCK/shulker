@@ -23,6 +23,8 @@ export interface ServerConfig {
   name?: string;
   /** the disk image it was made on (its disk is over it, and names it: a server keeps its image) */
   image?: string;
+  /** Bedrock Edition players join it too (Geyser and Floodgate: Paper and Purpur) */
+  geyser?: boolean;
   /** server.properties' keys the page sets (the rest stay as the server wrote them) */
   properties: Record<string, string>;
   created: number;

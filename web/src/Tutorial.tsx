@@ -105,7 +105,7 @@ const EN: { title: string; lead: string; sections: Section[] } = {
         ],
         [
           "Players of the other edition cannot join",
-          "Java Edition and Bedrock Edition cannot play together: a Java Edition server takes Java Edition players, a Bedrock (BDS) server Bedrock Edition players.",
+          "A Bedrock (BDS) server takes Bedrock Edition players only. A Paper or Purpur server takes Java Edition players, and Bedrock Edition players too when its settings say so (Geyser): then both join at the same address.",
         ],
       ],
     },
@@ -201,7 +201,7 @@ const JA: typeof EN = {
         ],
         [
           "別のエディションの人が入れない",
-          "Java Edition と Bedrock Edition は一緒に遊べません。Java Edition のサーバーには Java Edition の人が、Bedrock (BDS) のサーバーには Bedrock Edition の人が参加できます。",
+          "Bedrock (BDS) のサーバーには Bedrock Edition の人だけが参加できます。Paper と Purpur のサーバーは、設定で「Bedrock Edition の人も参加できるようにする（Geyser）」をオンにすると、両方のエディションの人が同じアドレスで参加できます。",
         ],
       ],
     },

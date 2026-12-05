@@ -59,3 +59,6 @@ export const KINDS: { kind: Kind; label: string }[] = [
 ];
 
 export const kindLabel = (k: Kind) => KINDS.find((x) => x.kind === k)?.label ?? k;
+
+/** The kinds Geyser can be added to (its Spigot plugin, with Floodgate). */
+export const GEYSER_KINDS: Kind[] = ["paper", "purpur"];

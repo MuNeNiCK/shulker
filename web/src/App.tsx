@@ -24,7 +24,7 @@ import {
   saveServer,
 } from "./store.ts";
 import { Tutorial } from "./Tutorial.tsx";
-import { KINDS, kindLabel, versionsOf } from "./versions.ts";
+import { GEYSER_KINDS, KINDS, kindLabel, versionsOf } from "./versions.ts";
 
 // The route: #/<section>/<tab>
 const route = () => location.hash.replace(/^#\/?/, "").split("/");
@@ -171,6 +171,7 @@ function CreateDialog(props: { onCreate: (c: ServerConfig) => void; onClose: () 
   const [versions, setVersions] = createSignal<string[]>([]);
   const [version, setVersion] = createSignal("latest");
   const [properties, setProperties] = createSignal({ ...DEFAULT_PROPERTIES });
+  const [geyser, setGeyser] = createSignal(false);
   const [eula, setEula] = createSignal(false);
   // (in an event handler; the first list arrives later, outside the component's setup)
   const load = (k: Kind) => {
@@ -220,6 +221,18 @@ function CreateDialog(props: { onCreate: (c: ServerConfig) => void; onClose: () 
           </label>
         </div>
         <Settings value={properties()} onChange={setProperties} />
+        <Show when={GEYSER_KINDS.includes(kind())}>
+          <label class="toggle">
+            <input
+              type="checkbox"
+              name="geyser"
+              checked={geyser()}
+              onChange={(e) => setGeyser(e.currentTarget.checked)}
+            />
+            <span class="switch" />
+            <span>{t("settings.geyser")}</span>
+          </label>
+        </Show>
         <label class="toggle">
           <input type="checkbox" name="eula" checked={eula()} onChange={(e) => setEula(e.currentTarget.checked)} />
           <span class="switch" />
@@ -248,6 +261,7 @@ function CreateDialog(props: { onCreate: (c: ServerConfig) => void; onClose: () 
               version: version(),
               build: "latest",
               properties: properties(),
+              ...(GEYSER_KINDS.includes(kind()) && geyser() ? { geyser: true } : {}),
               image: IMAGE,
               created: Date.now(),
             })
@@ -262,6 +276,7 @@ function CreateDialog(props: { onCreate: (c: ServerConfig) => void; onClose: () 
 
 function SettingsDialog(props: { runner: Runner; onClose: () => void }) {
   const [properties, setProperties] = createSignal(props.runner.config.properties);
+  const [geyser, setGeyser] = createSignal(!!props.runner.config.geyser);
   return (
     <Dialog title={`${t("settings.title")}: ${props.runner.config.label}`} onClose={props.onClose}>
       <Show when={!idle(props.runner.phase[0]())}>
@@ -274,6 +289,21 @@ function SettingsDialog(props: { runner: Runner; onClose: () => void }) {
           void props.runner.configure(next);
         }}
       />
+      <Show when={GEYSER_KINDS.includes(props.runner.config.kind)}>
+        <label class="toggle">
+          <input
+            type="checkbox"
+            name="geyser"
+            checked={geyser()}
+            onChange={(e) => {
+              setGeyser(e.currentTarget.checked);
+              void props.runner.configure(properties(), e.currentTarget.checked);
+            }}
+          />
+          <span class="switch" />
+          <span>{t("settings.geyser")}</span>
+        </label>
+      </Show>
       <footer>
         <button class="mc" onClick={() => props.onClose()}>
           {t("settings.close")}
@@ -413,6 +443,9 @@ function PlayTab(props: {
                 >
                   {copied() ? t("play.copied") : t("play.copy")}
                 </button>
+                <Show when={r()?.config.kind === "bedrock" || r()?.config.geyser}>
+                  <small class="port">{t("play.bedrockPort")}</small>
+                </Show>
               </>
             )}
           </Show>
