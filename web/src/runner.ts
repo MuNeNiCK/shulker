@@ -15,7 +15,20 @@ import { CLOSE_NOT_TAKEN, KIND_BEDROCK, KIND_SIGNAL, KIND_WEBRTC } from "./tunne
 import { askStatus, type ServerStatus } from "./status.ts";
 import { type ServerConfig, saveServer } from "./store.ts";
 
-export type Phase = "stopped" | "booting" | "installing" | "starting" | "running" | "stopping" | "failed";
+/** "open": the machine runs without the server (its files may be seen and changed) */
+export type Phase = "stopped" | "booting" | "open" | "installing" | "starting" | "running" | "stopping" | "failed";
+
+/** A file or folder in the server's folder. */
+export interface ServerFile {
+  name: string;
+  folder: boolean;
+  size: number;
+  /** when it was last changed (ms since the epoch) */
+  modified: number;
+}
+
+/** The server's folder in the guest. */
+const SERVER_DIR = "/srv/shulker";
 
 /** What the console keeps for a terminal attached later. */
 const HISTORY_BYTES = 512 * 1024;
@@ -78,6 +91,8 @@ export class Runner {
   private proxyProtocol = false;
   /** lets go of the lock that keeps this server to one tab */
   private unlock: (() => void) | undefined;
+  /** what the image's scripts do beyond the first image's (/opt/shulker/features), once the machine is up */
+  private features: string[] = [];
 
   constructor(config: ServerConfig, edge: Edge) {
     this.config = config;
@@ -158,17 +173,31 @@ export class Runner {
     });
   }
 
+  /** Start the server: the machine first, unless it runs already (without the server). */
   async start(): Promise<void> {
     const phase = this.phase[0]();
+    if (phase === "open") return this.launch();
     if (phase !== "stopped" && phase !== "failed") return;
+    if (await this.boot()) await this.launch();
+  }
+
+  /** Start the machine alone, to see and change the server's files. */
+  async open(): Promise<void> {
+    const phase = this.phase[0]();
+    if (phase !== "stopped" && phase !== "failed") return;
+    if (!(await this.boot())) return;
+    // (an image that starts the server with the machine: stopped, the page starting it when asked)
+    if (!this.features.includes("manual-start")) await this.vm?.exec("/bin/systemctl", ["stop", "shulker"]);
+    this.set("open");
+  }
+
+  /** The machine started and its guest agent answering: true; false, the failure shown. */
+  private async boot(): Promise<boolean> {
     if (!(await this.lock())) {
       this.set("failed", t("error.otherTab"));
-      return;
+      return false;
     }
     this.set("booting");
-    this.said = "";
-    this.line = "";
-    this.bedrockPlayers.clear();
     try {
       if (!this.config.name) {
         this.config = { ...this.config, name: await this.edge.newName() };
@@ -198,14 +227,29 @@ export class Runner {
       });
       await within(120_000, t("error.machine"), vm.start());
       await this.agent(vm);
-      const c = this.config;
       // (what the image's scripts do beyond the first image's)
-      const features = await vm.readFile("/opt/shulker/features").then(
+      this.features = await vm.readFile("/opt/shulker/features").then(
         (b) => new TextDecoder().decode(b).split("\n"),
         () => [] as string[],
       );
-      const proxy = features.includes("proxy-protocol") && ["paper", "folia", "purpur"].includes(c.kind);
-      const geyser = features.includes("geyser") && !!c.geyser && ["paper", "purpur"].includes(c.kind);
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    }
+  }
+
+  /** Start the server on the machine (up, its agent answering): its settings written first. */
+  private async launch(): Promise<void> {
+    const vm = this.vm;
+    if (!vm) return;
+    this.said = "";
+    this.line = "";
+    this.bedrockPlayers.clear();
+    try {
+      const c = this.config;
+      const proxy = this.features.includes("proxy-protocol") && ["paper", "folia", "purpur"].includes(c.kind);
+      const geyser = this.features.includes("geyser") && !!c.geyser && ["paper", "purpur"].includes(c.kind);
       await vm.writeFile(
         "/etc/shulker/server.env",
         `SHULKER_KIND=${c.kind}\nSHULKER_VERSION=${c.version}\nSHULKER_BUILD=${c.build}\nSHULKER_EULA=true\nSHULKER_HEAP_MB=${HEAP_MIB}\n` +
@@ -217,10 +261,14 @@ export class Runner {
       const r = await vm.exec("/bin/systemctl", ["start", "shulker"]);
       if (r.code !== 0) throw new Error(new TextDecoder().decode(r.stderr) || "the server did not start");
     } catch (e) {
-      this.set("failed", e instanceof Error ? e.message : String(e));
-      if (this.vm) this.vm.stop();
-      else this.release();
+      this.fail(e);
     }
+  }
+
+  private fail(e: unknown): void {
+    this.set("failed", e instanceof Error ? e.message : String(e));
+    if (this.vm) this.vm.stop();
+    else this.release();
   }
 
   private release(): void {
@@ -285,7 +333,7 @@ export class Runner {
     }
   }
 
-  /** Stop the server as its own stop command does (the world saved), then the machine. */
+  /** Stop the server as its own stop command does (the world saved), then the machine (or the machine alone). */
   async stop(): Promise<void> {
     const vm = this.vm;
     if (!vm || this.phase[0]() === "stopping") return;
@@ -354,6 +402,61 @@ export class Runner {
     this.said = "";
     this.set("installing");
     await vm.exec("/bin/systemctl", ["start", "shulker"]);
+  }
+
+  /** The guest path of `path` (names under the server's folder; none may be "", "." or "..", or hold a "/"). */
+  private where(path: string[]): string {
+    for (const n of path) if (!n || n === "." || n === ".." || n.includes("/") || n.includes("\0")) throw new Error(`a bad name: ${n}`);
+    return [SERVER_DIR, ...path].join("/");
+  }
+
+  private machine(): Machine {
+    const p = this.phase[0]();
+    if (!this.vm || p === "booting" || p === "stopping") throw new Error(t("files.noMachine"));
+    return this.vm;
+  }
+
+  private async run(args: string[]): Promise<string> {
+    const r = await this.machine().exec(args[0], args.slice(1));
+    if (r.code !== 0) throw new Error(new TextDecoder().decode(r.stderr).trim() || `${args[0]} failed`);
+    return new TextDecoder().decode(r.stdout);
+  }
+
+  /** The files and folders in the folder `path` of the server's folder (folders first, then by name). */
+  async listFiles(path: string[]): Promise<ServerFile[]> {
+    const out = await this.run(["/usr/bin/find", this.where(path), "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\t%s\t%T@\t%f\\0"]);
+    return out
+      .split("\0")
+      .filter(Boolean)
+      .map((line) => {
+        const [type, size, modified, ...name] = line.split("\t");
+        return { name: name.join("\t"), folder: type === "d", size: Number(size), modified: Number(modified) * 1000 };
+      })
+      .sort((a, b) => Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name));
+  }
+
+  /** The file `path`'s bytes. */
+  async readServerFile(path: string[]): Promise<Uint8Array> {
+    return this.machine().readFile(this.where(path));
+  }
+
+  /** Write `bytes` to the file `path` (its folders made), the server's own. */
+  async writeServerFile(path: string[], bytes: Uint8Array): Promise<void> {
+    const at = this.where(path);
+    await this.run(["/usr/bin/install", "-d", "-o", "minecraft", "-g", "minecraft", this.where(path.slice(0, -1))]);
+    await this.machine().writeFile(at, bytes);
+    await this.run(["/usr/bin/chown", "minecraft:minecraft", at]);
+  }
+
+  /** Make the folder `path` (and those above it), the server's own. */
+  async makeServerFolder(path: string[]): Promise<void> {
+    await this.run(["/usr/bin/install", "-d", "-o", "minecraft", "-g", "minecraft", this.where(path)]);
+  }
+
+  /** Remove the file or folder `path` (a folder with all in it). */
+  async removeServerFile(path: string[]): Promise<void> {
+    if (path.length === 0) throw new Error("not the server's folder itself");
+    await this.run(["/bin/rm", "-rf", "--", this.where(path)]);
   }
 
   private async gone(why: string): Promise<void> {

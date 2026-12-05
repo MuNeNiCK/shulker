@@ -11,7 +11,7 @@ import { BOOK, GEAR, LOGO, blockIcon, drawLandscape } from "./art.ts";
 import { IMAGE } from "./config.ts";
 import { Edge } from "./edge.ts";
 import { LANGS, lang, setLang, t } from "./i18n.ts";
-import { type Phase, Runner } from "./runner.ts";
+import { type Phase, Runner, type ServerFile } from "./runner.ts";
 import {
   DEFAULT_PROPERTIES,
   type Kind,
@@ -392,14 +392,14 @@ function PlayTab(props: {
     const runner = r();
     if (!runner) return props.onCreate();
     const p = runner.phase[0]();
-    if (idle(p)) void runner.start();
+    if (idle(p) || p === "open") void runner.start();
     else if (p === "running") void runner.stop();
   };
   const buttonText = () => {
     const runner = r();
     if (!runner) return t("play.create");
     const p = runner.phase[0]();
-    if (idle(p)) return t("play.button");
+    if (idle(p) || p === "open") return t("play.button");
     if (p === "running") return t("play.stop");
     if (p === "stopping") return t("play.stopping");
     return t("play.wait");
@@ -451,7 +451,7 @@ function PlayTab(props: {
         <button
           class={["play-button", { stop: r()?.phase[0]() === "running" }]}
           data-testid="play-button"
-          disabled={!!r() && !idle(r()!.phase[0]()) && r()!.phase[0]() !== "running"}
+          disabled={!!r() && !idle(r()!.phase[0]()) && !["running", "open"].includes(r()!.phase[0]())}
           onClick={press}
         >
           {buttonText()}
@@ -524,7 +524,11 @@ function ServersTab(props: {
             </div>
             <span class={`badge ${r.phase[0]()}`}>{phaseText(r.phase[0]())}</span>
             <div class="server-actions">
-              <button class="mc small green" disabled={!idle(r.phase[0]())} onClick={() => props.onPlay(r)}>
+              <button
+                class="mc small green"
+                disabled={!idle(r.phase[0]()) && r.phase[0]() !== "open"}
+                onClick={() => props.onPlay(r)}
+              >
                 {t("play.button")}
               </button>
               <button class="mc small" onClick={() => props.onSettings(r)}>
@@ -565,6 +569,314 @@ function ServersTab(props: {
           </div>
         )}
       </For>
+    </div>
+  );
+}
+
+/** Kinds whose additions are mods (in mods/), and plugins (in plugins/). */
+const MOD_KINDS = ["fabric", "quilt", "forge", "neoforge"];
+const PLUGIN_KINDS = ["paper", "purpur", "folia"];
+/** Files opened as text, up to 1 MiB. */
+const TEXT = /\.(properties|json|json5|jsonc|toml|ya?ml|txt|cfg|conf|ini|mcmeta|log|md|csv|lang|snbt|sk|js|xml|html)$/i;
+const TEXT_MAX = 1024 * 1024;
+
+const size = (n: number) =>
+  n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1024 / 1024).toFixed(1)} MiB`;
+
+/** The files tab: the server chooser and the machine's controls, and the server's folder. */
+function FilesTab(props: { runners: Runner[]; current: Runner | undefined; onSelect: (id: string) => void }) {
+  return (
+    <div class="console-tab">
+      <Show when={props.current} fallback={<p class="hint">{t("play.noServers")}</p>}>
+        {(r) => (
+          <>
+            <div class="console-side">
+              <ServerChooser runners={props.runners} current={r()} onSelect={props.onSelect} down />
+              <p class={`phase-text ${r().phase[0]()}`}>{phaseText(r().phase[0]())}</p>
+              <Show when={idle(r().phase[0]())}>
+                <p class="hint">{t("files.offHint")}</p>
+                <button class="mc green" data-testid="open-machine" onClick={() => void r().open()}>
+                  {t("files.openMachine")}
+                </button>
+              </Show>
+              <Show when={r().phase[0]() === "open"}>
+                <div class="files-machine">
+                  <button class="mc green" data-testid="start-server" onClick={() => void r().start()}>
+                    {t("files.startServer")}
+                  </button>
+                  <button class="mc" data-testid="stop-machine" onClick={() => void r().stop()}>
+                    {t("files.stopMachine")}
+                  </button>
+                </div>
+              </Show>
+              <Show when={["installing", "starting", "running"].includes(r().phase[0]())}>
+                <p class="hint">{t("files.restartHint")}</p>
+              </Show>
+            </div>
+            {/* (one browser a runner: made again when another is shown) */}
+            <For each={[r()]}>{(x) => <Files runner={x} />}</For>
+          </>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+/** The server's folder: its files and folders, added to, removed, saved, and text files edited. */
+function Files(props: { runner: Runner }) {
+  const r = props.runner;
+  const [path, setPath] = createSignal<string[]>([]);
+  const [entries, setEntries] = createSignal<ServerFile[] | undefined>(undefined);
+  const [error, setError] = createSignal("");
+  const [busy, setBusy] = createSignal("");
+  const [editing, setEditing] = createSignal<{ path: string[]; text: string; saved: boolean } | undefined>(undefined);
+  const [dragging, setDragging] = createSignal(false);
+  const usable = () => ["open", "installing", "starting", "running"].includes(r.phase[0]());
+  const shortcut = MOD_KINDS.includes(r.config.kind) ? "mods" : PLUGIN_KINDS.includes(r.config.kind) ? "plugins" : "";
+  const attempt = async (what: () => Promise<void>) => {
+    setError("");
+    try {
+      await what();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const load = (to = path()) =>
+    attempt(async () => {
+      const list = await r.listFiles(to);
+      setPath(to);
+      setEntries(list);
+    });
+  // (the folder read once the machine is up, and again when it comes up again)
+  onSettled(() => {
+    let loaded = false;
+    const timer = setInterval(() => {
+      if (usable() && !loaded) {
+        loaded = true;
+        void load();
+      } else if (!usable()) {
+        loaded = false;
+        setEntries(undefined);
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  });
+  const add = (files: File[]) =>
+    attempt(async () => {
+      if (files.length === 0) return;
+      const here = new Set((entries() ?? []).map((e) => e.name));
+      const clash = files.filter((f) => here.has(f.name)).map((f) => f.name);
+      if (clash.length > 0 && !confirm(t("files.confirmOverwrite", { names: clash.join(", ") }))) return;
+      try {
+        for (const [i, f] of files.entries()) {
+          setBusy(t("files.uploading", { name: f.name, i: i + 1, n: files.length }));
+          await r.writeServerFile([...path(), f.name], new Uint8Array(await f.arrayBuffer()));
+        }
+      } finally {
+        setBusy("");
+      }
+      await load();
+    });
+  const pickFiles = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.onchange = () => void add([...(input.files ?? [])]);
+    input.click();
+  };
+  const open = (e: ServerFile) => {
+    if (e.folder) return void load([...path(), e.name]);
+    if (TEXT.test(e.name) && e.size <= TEXT_MAX) return void edit(e);
+    void download(e);
+  };
+  const edit = (e: ServerFile) =>
+    attempt(async () => {
+      const at = [...path(), e.name];
+      setEditing({ path: at, text: new TextDecoder().decode(await r.readServerFile(at)), saved: false });
+    });
+  const download = (e: ServerFile) =>
+    attempt(async () => {
+      setBusy(e.name);
+      try {
+        const bytes = await r.readServerFile([...path(), e.name]);
+        save(new Blob([bytes as Uint8Array<ArrayBuffer>]), e.name);
+      } finally {
+        setBusy("");
+      }
+    });
+  const remove = (e: ServerFile) =>
+    attempt(async () => {
+      if (!confirm(t("files.confirmDelete", { name: e.name }))) return;
+      await r.removeServerFile([...path(), e.name]);
+      await load();
+    });
+  const folder = () =>
+    attempt(async () => {
+      const name = prompt(t("files.folderName"))?.trim();
+      if (!name) return;
+      await r.makeServerFolder([...path(), name]);
+      await load();
+    });
+  const go = (to: string[]) => void load(to);
+  return (
+    <div class="files">
+      <Show
+        when={usable()}
+        fallback={<p class="hint">{idle(r.phase[0]()) ? t("files.noMachine") : t("files.waiting")}</p>}
+      >
+        <Show
+          when={editing()}
+          fallback={
+            <>
+              <div class="files-bar">
+                <nav class="crumbs" data-testid="crumbs">
+                  <button onClick={() => go([])}>{t("files.root")}</button>
+                  <For each={path()}>
+                    {(name, i) => (
+                      <>
+                        <span>/</span>
+                        <button onClick={() => go(path().slice(0, i() + 1))}>{name}</button>
+                      </>
+                    )}
+                  </For>
+                </nav>
+                <span class="spacer" />
+                <Show when={shortcut && path().join("/") !== shortcut}>
+                  <button
+                    class="mc small"
+                    data-testid="files-shortcut"
+                    onClick={() =>
+                      void attempt(async () => {
+                        await r.makeServerFolder([shortcut]);
+                        await load([shortcut]);
+                      })
+                    }
+                  >
+                    {shortcut}
+                  </button>
+                </Show>
+                <button class="mc small" disabled={path().length === 0} onClick={() => go(path().slice(0, -1))}>
+                  {t("files.up")}
+                </button>
+                <button class="mc small" onClick={() => void folder()}>
+                  {t("files.newFolder")}
+                </button>
+                <button class="mc small green" data-testid="files-add" onClick={pickFiles}>
+                  {t("files.add")}
+                </button>
+                <button class="mc small" onClick={() => void load()}>
+                  {t("files.reload")}
+                </button>
+              </div>
+              <Show when={busy()}>
+                <p class="hint">{busy()}</p>
+              </Show>
+              <Show when={error()}>
+                <p class="error">{error()}</p>
+              </Show>
+              <div
+                class={["files-list", { dragging: dragging() }]}
+                data-testid="files-list"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  void add([...(e.dataTransfer?.files ?? [])]);
+                }}
+              >
+                <div class="files-row head">
+                  <span>{t("files.name")}</span>
+                  <span>{t("files.size")}</span>
+                  <span>{t("files.modified")}</span>
+                  <span />
+                </div>
+                <For each={entries() ?? []}>
+                  {(e) => (
+                    <div class="files-row" data-testid="file-row">
+                      <button class="files-name" onClick={() => open(e)}>
+                        <span class="files-icon">{e.folder ? "▸" : "·"}</span>
+                        {e.name}
+                      </button>
+                      <span>{e.folder ? "" : size(e.size)}</span>
+                      <span>{new Date(e.modified).toLocaleString(lang())}</span>
+                      <span class="files-actions">
+                        <Show when={!e.folder && TEXT.test(e.name) && e.size <= TEXT_MAX}>
+                          <button class="mc small" onClick={() => void edit(e)}>
+                            {t("files.edit")}
+                          </button>
+                        </Show>
+                        <Show when={!e.folder}>
+                          <button class="mc small" onClick={() => void download(e)}>
+                            {t("files.download")}
+                          </button>
+                        </Show>
+                        <button class="mc small red" onClick={() => void remove(e)}>
+                          {t("files.delete")}
+                        </button>
+                      </span>
+                    </div>
+                  )}
+                </For>
+                <Show when={entries() && entries()!.length === 0}>
+                  <p class="hint">{t("files.empty")}</p>
+                </Show>
+                <p class="files-drop">{t("files.drop")}</p>
+              </div>
+            </>
+          }
+        >
+          {(ed) => (
+            <div class="files-editor">
+              <div class="files-bar">
+                <strong>{ed().path.join("/")}</strong>
+                <span class="spacer" />
+                <Show when={ed().saved}>
+                  <span class="hint">{t("files.saved")}</span>
+                </Show>
+                <button
+                  class="mc small green"
+                  data-testid="files-save"
+                  onClick={() =>
+                    void attempt(async () => {
+                      const e = editing();
+                      if (!e) return;
+                      await r.writeServerFile(e.path, new TextEncoder().encode(e.text));
+                      setEditing({ ...e, saved: true });
+                    })
+                  }
+                >
+                  {t("files.save")}
+                </button>
+                <button
+                  class="mc small"
+                  onClick={() => {
+                    setEditing(undefined);
+                    void load();
+                  }}
+                >
+                  {t("files.close")}
+                </button>
+              </div>
+              <Show when={ed().path.join("/") === "server.properties"}>
+                <p class="hint">{t("files.propertiesHint")}</p>
+              </Show>
+              <Show when={error()}>
+                <p class="error">{error()}</p>
+              </Show>
+              <textarea
+                spellcheck={false}
+                data-testid="files-text"
+                value={ed().text}
+                onInput={(e) => setEditing({ ...ed(), text: e.currentTarget.value, saved: false })}
+              />
+            </div>
+          )}
+        </Show>
+      </Show>
     </div>
   );
 }
@@ -739,6 +1051,9 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
               <a class={{ on: tab() === "console" }} href="/servers/console">
                 {t("tab.console")}
               </a>
+              <a class={{ on: tab() === "files" }} href="/servers/files" data-testid="tab-files">
+                {t("tab.files")}
+              </a>
             </nav>
             <span class={["edge-pill", { on: edge.connected[0]() }]}>
               {edge.connected[0]() ? t("edge.on") : t("edge.off")}
@@ -769,6 +1084,9 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
             </Show>
             <Show when={tab() === "console"}>
               <ConsoleTab runners={runners()} current={current()} onSelect={setSelected} />
+            </Show>
+            <Show when={tab() === "files"}>
+              <FilesTab runners={runners()} current={current()} onSelect={setSelected} />
             </Show>
           </div>
         </Show>

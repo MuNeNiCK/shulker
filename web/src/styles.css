@@ -815,3 +815,134 @@ img.block {
   color: #ddd;
   line-height: 1.6;
 }
+
+/* files */
+.files-machine {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.files-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.files-bar .spacer {
+  flex: 1;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+}
+
+.crumbs button {
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  padding: 2px 4px;
+  font-size: 15px;
+}
+
+.crumbs button:hover {
+  text-decoration: underline;
+}
+
+.files-list {
+  border: 2px solid #000;
+  background: #1b1b1b;
+  min-height: 300px;
+}
+
+.files-list.dragging {
+  border-color: var(--green-hi);
+  background: #1f2a1c;
+}
+
+.files-row {
+  display: grid;
+  grid-template-columns: 1fr 100px 190px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #2a2a2a;
+  font-size: 13px;
+}
+
+.files-row.head {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.files-name {
+  background: none;
+  border: 0;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  padding: 2px 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-name:hover {
+  text-decoration: underline;
+}
+
+.files-icon {
+  display: inline-block;
+  width: 16px;
+  color: var(--muted);
+}
+
+.files-actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.files-drop {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  padding: 14px;
+  margin: 0;
+}
+
+.files-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.files-editor textarea {
+  flex: 1;
+  min-height: 420px;
+  background: #121212;
+  color: #e0e0e0;
+  border: 2px solid #000;
+  font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+  font-size: 13px;
+  padding: 8px;
+  resize: none;
+}
+
+.badge.open {
+  background: #3a4a6a;
+}
