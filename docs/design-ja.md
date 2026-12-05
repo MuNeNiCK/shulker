@@ -42,14 +42,17 @@ Tidemark 側で必要だったもの：タブからゲストの UDP ポートへ
 ## 3. 全体の構成
 
 ```
-プレイヤー（Java: TCP 25565 / Bedrock: UDP 19132）
+プレイヤー（Java: TCP 25565 / Bedrock: TCP・UDP 19132）
    │ DNS: *.shulker.munenick.me → edge
    ▼
 edge（mNi、公開 IP）
    ├─ :80/tcp      Let's Encrypt の HTTP-01 の答え（edge 自身の証明書のため）
    ├─ :443/tcp     TLS（edge 自身）。下の /v1/host と /v1/wisp
    ├─ :25565/tcp   Java 版：ハンドシェイクのホスト名で振り分け
-   ├─ :19132/udp   Bedrock 版：RakNet を受け持ち、Login のアドレスで振り分け
+   ├─ :19132/tcp   Bedrock 版（NetherNet）：シグナリングの HTTP・HTTPS を、入力したアドレス（Host、TLS の SNI）で振り分け
+   ├─ :19133/udp   Bedrock 版（NetherNet）：WebRTC の通信。ICE のユーザー名で、どの答えかを見分けて振り分け
+   ├─ :19132/udp   Bedrock 版（RakNet、26.60 より前のクライアント）：RakNet を受け持ち、Login のアドレスで振り分け
+   ├─ :53/udp      `_acme-challenge.shulker.munenick.me` の DNS（ワイルドカード証明書の DNS-01 のため）
    ├─ /v1/host     タブとのトンネル（WSS。1 本で全サーバー分）
    └─ /v1/wisp     サーバーから外への通信（宛先を絞った Wisp）
    ▲ WSS
@@ -70,19 +73,36 @@ edge（mNi、公開 IP）
 
 ### 4.2 Bedrock 版
 
-- Bedrock のクライアントも、入力したアドレスをログイン時のデータ（Login パケットの `ServerAddress`）に入れて送る。Bedrock 用のプロキシ WaterdogPE は、これでサーバーを振り分けている（ソースで確認）。
-- ただしこれは、RakNet の接続が確立し、圧縮の取り決め（RequestNetworkSettings → NetworkSettings）を済ませた後に届く。そのため edge は RakNet を自分で受け持つ（終端する）。
-  1. edge がクライアントと RakNet の接続を張り、RequestNetworkSettings に答える（zlib、しきい値 1。プロトコル 2259 からは項目が 1 つ増える）。バッチごとに圧縮方式の印が付くので、サーバーの設定と違っても互いに読める。
-  2. Login を読んで名前を取り出し、そのタブへ、クライアントから来たバッチを最初（RequestNetworkSettings）から順に流す。
-  3. タブはそれを、ゲストの中の Shulker の中継（`shulker-bedrock-relay`、Rust、TCP 19133）へそのまま渡す。中継が自分で RakNet のクライアントになってゲストのサーバーにつなぎ、最初のバッチを渡し、サーバーが返す NetworkSettings は捨てる（edge がもう答えているので）。※当初はタブが RakNet のクライアントになる案だったが、ゲストの中に置くほうが部品が少ないので変えた（2026-12-05、利用者の「好きに進めて」の範囲）。
-  4. その後の通信は、edge もタブも中継も中身を見ずに流す。暗号化はクライアントとゲストのサーバーの間で行われる。
-- 名前を持つタブが無いときは、クライアントのプロトコルに合った形の Disconnect パケットで理由を返す。
-- サーバー一覧の表示（RakNet の Unconnected Ping）には名前が入っていない。どのサーバー宛てか分からないので、edge 共通の表示を返す（版とプロトコルは edge の設定）。参加はできる。
+Bedrock 26.60（2026-10-27）から、クライアントは RakNet でつながず、NetherNet（WebRTC）だけを使う（GeyserMC のブログ、Minecraft Wiki、Mojang の NetherNet onboarding guide で確認）。RakNet の経路も残す（2026-12-05 利用者の決定：古いクライアントにも対応でき、新しい方式を妨げないため）。
+
+#### NetherNet（今のクライアント）
+
+1. クライアントは、追加したサーバーのアドレスとポート（19132）へ、TCP で HTTP（または HTTPS）のシグナリングを送る：`GET /v1/join`（サーバーの情報。一覧に出る）と、`POST /v1/join/{id}`（WebRTC の offer。答えの answer が返る）。
+2. edge は、入力したアドレス（HTTPS なら TLS の SNI、HTTP なら Host）から名前を取り出し、その名前を持つタブへ、要求をそのまま流す（トンネルの kind 3）。タブはゲストの TCP 19132（BDS か Geyser のシグナリング）へ渡す。
+3. 答え（answer）の ICE 候補（サーバーに届く住所）を、edge の WebRTC の住所（公開 IP の UDP 19133）1 つに書き換える。元の候補のポート（ゲストの UDP）と、答えの ICE のユーザー名を覚えておく。身元の署名（`a=identity`）は DTLS の指紋に掛かっていて候補には掛かっていないので、書き換えても壊れない。
+4. クライアントの最初の UDP（ICE の STUN の確認）は、USERNAME の前半が答えの ICE のユーザー名になっている。edge はそれで答えを見分け、そのクライアントの住所の UDP を、タブへ流す（トンネルの kind 4：最初にゲストのポート、その後はデータグラムごとに長さと中身）。タブはゲストのその UDP ポートへ渡す（`port(n).udp()`）。サーバーからはゲートウェイの住所から来たように見え、ICE はそれを相手の住所（peer reflexive）として扱う。
+5. ICE、DTLS、ゲームのデータは、クライアントとサーバーの間で暗号化されたまま。edge もタブも中身を見ない。
+- 名前を持つタブが無いとき：`GET /v1/join` には、理由をサーバー名にした情報を返し（一覧に理由が出る）、`POST` は断る。
+- HTTPS：クライアントは、HTTPS で正しい証明書が来れば、初回の「このサーバーを信頼するか」の確認を出さない。証明書は `*.shulker.munenick.me` のワイルドカードで、Let's Encrypt の DNS-01 で取る。`_acme-challenge.shulker.munenick.me` を NS レコードで edge に任せ、edge が自分の DNS（UDP 53）で TXT に答える。Cloudflare の鍵は edge に置かない（2026-12-05 利用者の決定：B）。DNS のレコードは 3 件になる。
+- BDS：`transport=nethernet`、シグナリングは TCP 19132、通信は UDP 19132（`server-udp-ports`）。BDS は、プレイヤーの身元（Minecraft の認証サービスのトークン）の無い offer には答えない（`37` を返す。2026-12-05 に確認）ので、NetherNet での参加は bot では確かめられない。
+- Geyser：`-DgeyserTransport=both`（NetherNet と RakNet）。シグナリングは TCP 19132（Geyser の組み込み）、通信は UDP 19135。
+
+#### RakNet（26.60 より前のクライアント）
+
+- クライアントは、入力したアドレスをログイン時のデータ（Login パケットの `ServerAddress`）に入れて送る。Bedrock 用のプロキシ WaterdogPE は、これでサーバーを振り分けている（ソースで確認）。ただしこれは RakNet の接続と圧縮の取り決めの後に届くので、edge は RakNet を自分で受け持つ（終端する）。
+  1. edge がクライアントと RakNet の接続を張り、RequestNetworkSettings に答える（zlib、しきい値 1。プロトコル 2259 からは項目が 1 つ増える）。
+  2. Login を読んで名前を取り出し、そのタブへ、クライアントから来たバッチを最初から順に流す（トンネルの kind 2）。
+  3. タブはそれを、ゲストの中の Shulker の中継（`shulker-bedrock-relay`、Rust、TCP 19133）へ渡す。中継が自分で RakNet のクライアントになってゲストのサーバーにつなぎ、サーバーが返す NetworkSettings は捨てる。
+- 受けるのは Geyser だけ（BDS は NetherNet か RakNet のどちらか一方しか受けられず、今のクライアントのために NetherNet にする）。BDS のサーバーに RakNet で来たクライアントには、タブが断り（CLOSE の理由 2）、edge が「Bedrock 26.60 以降だけ」と理由を返す。
+- 名前を持つタブが無いときは、クライアントのプロトコルに合った形の Disconnect パケットで理由を返す。サーバー一覧の表示（Unconnected Ping）には名前が入っていないので、edge 共通の表示を返す。
 - 部品：edge も中継も rust-raknet（MIT）を使う。
-- BDS 1.26 は既定で NetherNet（WebRTC）で待ち受けるので、Shulker が `transport=raknet` にする。BDS は既定で `allow-list=true` で、オンラインモードを切るなら許可リストも切る必要がある。minecraft.net はブラウザらしくない User-Agent のダウンロードを切るので、BDS の取得だけブラウザの User-Agent にする。
-- Java 版のサーバー（Paper、Purpur）に Geyser と Floodgate を入れる設定を付ける。Geyser の既定も NetherNet なので、`-DgeyserTransport=both` で RakNet も受ける。Geyser は Java 版の最新版の言葉で話すので、最新でないサーバーにも入れるよう ViaVersion も一緒に入れる。Geyser も自分の「Done」を出すので、サーバーの起動の完了は「Done (…s)! For help」で見分ける。
-- BDS 1.26 の Ping への答えには人数が入っていない（LAN の公開を有効にしても空）。ページは BDS のコンソールの「Player connected / disconnected」から人数を数える。
-- 確認済み（2026-12-05）：BDS のダウンロードと起動に要る宛先は、今の許可リスト（minecraft.net、minecraft-services.net）と、その CNAME（Akamai）で足りた。CNAME の先は、許可した名前の答えに出てきたものだけ、そのページのセッションで許す。
+
+#### 共通
+
+- BDS は既定で `allow-list=true` で、オンラインモードを切るなら許可リストも切る必要がある。minecraft.net はブラウザらしくない User-Agent のダウンロードを切るので、BDS の取得だけブラウザの User-Agent にする。
+- Java 版のサーバー（Paper、Purpur）に Geyser と Floodgate を入れる設定を付ける。Geyser は Java 版の最新版の言葉で話すので、最新でないサーバーにも入れるよう ViaVersion も一緒に入れる。Geyser も自分の「Done」を出すので、サーバーの起動の完了は「Done (…s)! For help」で見分ける。
+- BDS 1.26 の Ping への答えには人数が入っていない。ページは BDS のコンソールの「Player connected / disconnected」から人数を数える。
+- BDS のダウンロードと起動に要る宛先は、今の許可リスト（minecraft.net、minecraft-services.net）と、その CNAME（Akamai）で足りた（2026-12-05）。
 
 ### 4.3 タブと edge のトンネル
 
@@ -114,11 +134,14 @@ edge（mNi、公開 IP）
 
 ## 6. DNS と名前の台帳
 
-- Cloudflare（munenick.me の DNS）に置くのは 2 件だけ。
+- Cloudflare（munenick.me の DNS）に置くのは 3 件だけ（Bedrock の HTTPS のため、2026-12-05 に 2 件から 3 件にした。利用者の決定）。
   - `shulker.munenick.me`：Web アプリ（Cloudflare Pages。CNAME）
   - `*.shulker.munenick.me`：edge の IP（mNi のロードバランサー、160.236.116.22）。edge 自身の名前 `edge.shulker.munenick.me` もこれで引ける
+  - `_acme-challenge.shulker.munenick.me`：NS で `edge.shulker.munenick.me` に任せる。edge が自分の DNS で、ワイルドカード証明書の DNS-01 の TXT に答える
 - サーバーの名前が増えても、DNS のレコードは増えない。
-- edge の証明書は HTTP-01 で取る：Let's Encrypt が `edge.shulker.munenick.me` の 80 番に来るのに、edge が自分で答える。DNS を書き換える鍵を edge に持たせなくてよい。
+- edge の証明書は 2 枚。どちらも、DNS を書き換える鍵を edge に持たせずに取る。
+  - `edge.shulker.munenick.me`（トンネルと Wisp の WSS）：HTTP-01。Let's Encrypt が 80 番に来るのに、edge が自分で答える。
+  - `*.shulker.munenick.me`（Bedrock のシグナリングの HTTPS）：DNS-01。上の NS で任された名前に、edge が自分で答える。
 - 名前の台帳（名前 → 持ち主の公開鍵、最後に使われた時刻）は edge が持ち、mNi のボリュームに保存する。
 
 ## 7. 安全と上限
@@ -246,7 +269,7 @@ e2e/       試験（Node.js の SDK と mineflayer、ブラウザは Playwright�
 | 2. edge、Web アプリの最小、bot での参加 | 済み（e2e/edge.mjs、e2e/browser.mjs） |
 | 3. Web アプリの残り、名前の永続と鍵、mNi への設置、DNS 2 件 | 済み：設定、プレイヤー数、ワールドの書き出しと取り込み、鍵の書き出しと読み込み、mNi、Pages、R2、DNS |
 | Web アプリの見た目（ランチャー風）、英語と日本語、チュートリアル | 済み（利用者の指示、2026-12-04） |
-| 4. Bedrock | **作り直しが要る（利用者の判断待ち）**。RakNet の経路は作り、bot では BDS・Geyser とも参加できたが、Bedrock 26.60（2026-10-27）から本物のクライアントは RakNet でつながず、NetherNet（TCP の HTTP シグナリング `GET /v1/join`・`POST /v1/join/{id}`、その後 WebRTC/UDP）だけを使う（GeyserMC のブログ、Minecraft Wiki、Mojang の NetherNet onboarding guide で確認）。調べたこと（2026-12-05）：BDS 1.26.66 は TCP 19132 で HTTP と HTTPS のシグナリングを受ける。プレイヤーの身元（`a=identity`、Minecraft の認証サービスのトークン）の無い offer には答えず `37` を返す。作り直しの案：edge が TCP 19132 の HTTP（または HTTPS）を Host（または SNI）で振り分け、答えの ICE 候補を edge の UDP に書き換え、WebRTC の UDP を ICE のユーザー名と相手のアドレスで振り分けてタブへ運ぶ。HTTPS にするかと、証明書の取り方（Cloudflare のトークン、または `_acme-challenge` の委任）を利用者に聞いている |
+| 4. Bedrock | **NetherNet 対応を作っている（2026-12-05 利用者の決定、4.2）**。以下はそれまでの経緯：RakNet の経路は作り、bot では BDS・Geyser とも参加できたが、Bedrock 26.60（2026-10-27）から本物のクライアントは RakNet でつながず、NetherNet（TCP の HTTP シグナリング `GET /v1/join`・`POST /v1/join/{id}`、その後 WebRTC/UDP）だけを使う（GeyserMC のブログ、Minecraft Wiki、Mojang の NetherNet onboarding guide で確認）。調べたこと（2026-12-05）：BDS 1.26.66 は TCP 19132 で HTTP と HTTPS のシグナリングを受ける。プレイヤーの身元（`a=identity`、Minecraft の認証サービスのトークン）の無い offer には答えず `37` を返す。作り直しの案：edge が TCP 19132 の HTTP（または HTTPS）を Host（または SNI）で振り分け、答えの ICE 候補を edge の UDP に書き換え、WebRTC の UDP を ICE のユーザー名と相手のアドレスで振り分けてタブへ運ぶ。HTTPS にするかと、証明書の取り方（Cloudflare のトークン、または `_acme-challenge` の委任）を利用者に聞いている |
 | 5. prepared を使うかの判断 | 済み：使わない（8.3） |
 | 安全と上限（7 章）、プレイヤーの IP、サーバーごとのイメージの固定、タブ 1 つの制限 | 済み |
 | 複数のサーバーの同時起動（10 章） | 済み（e2e/browser-bedrock.mjs：1 つのタブで 2 台、それぞれのアドレスで bot が参加） |
