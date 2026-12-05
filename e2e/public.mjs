@@ -7,6 +7,7 @@
 //   node e2e/public.mjs bedrock latest       (a Bedrock bot, bedrock-protocol under e2e/out/bedrock-bot, at port 19132)
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
+import tls from "node:tls";
 import { at, host, join, root, say, sleep, status } from "./lib.mjs";
 
 const require = createRequire(import.meta.url);
@@ -50,6 +51,27 @@ function bedrockBot(address, ms = 300_000) {
   });
 }
 
+/** One HTTPS request to `address`'s signaling (port 19132), as Minecraft makes it: its status and body. */
+function httpsSignal(address, method, path, body = "") {
+  return new Promise((ok, no) => {
+    const s = tls.connect({ host: address, port: 19132, servername: address });
+    let got = "";
+    s.on("secureConnect", () =>
+      s.write(
+        `${method} ${path} HTTP/1.1\r\nHost: ${address}:19132\r\nContent-Type: application/sdp\r\n` +
+          `Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+      ),
+    );
+    s.on("data", (d) => (got += d));
+    s.on("end", () => {
+      const [head, ...rest] = got.split("\r\n\r\n");
+      ok({ status: Number(head.split(" ")[1]), body: rest.join("\r\n\r\n").slice(0, 160), authorized: s.authorized });
+    });
+    s.on("error", no);
+    setTimeout(() => (s.destroy(), no(new Error("no response in 30 s"))), 30_000);
+  });
+}
+
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" });
 const page = await browser.newPage();
 const pageLog = [];
@@ -64,8 +86,20 @@ try {
   result.address = address;
   await sleep(2000);
   if (kind === "bedrock") {
+    // NetherNet (Bedrock 26.60 and later): the server's info and its answer to an offer, over HTTPS through the edge
+    // (BDS answers no offer without the player's Minecraft identity: 37; a join is for a real client)
+    result.info = await httpsSignal(address, "GET", "/v1/join");
+    const { RTCPeerConnection } = require(`${root}e2e/out/bedrock-bot/node_modules/werift`);
+    const pc = new RTCPeerConnection({});
+    pc.createDataChannel("ReliableDataChannel", { ordered: true });
+    await pc.setLocalDescription(await pc.createOffer());
+    for (let i = 0; i < 100 && pc.iceGatheringState !== "complete"; i++) await sleep(50);
+    result.offer = await httpsSignal(address, "POST", `/v1/join/${Date.now()}`, pc.localDescription.sdp);
+    await pc.close();
+    say(`NetherNet through the edge (HTTPS): info ${JSON.stringify(result.info)}, offer ${JSON.stringify(result.offer)}`);
+    // RakNet (older clients): BDS takes NetherNet only, and the edge says so
     result.join = await bedrockBot(address);
-    say(`joined at ${address}:19132: ${JSON.stringify(result.join)}`);
+    say(`RakNet at ${address}:19132: ${JSON.stringify(result.join)}`);
     await ui.stop();
     result.offline = await bedrockBot(address, 30_000);
     say(`stopped; a player now: ${JSON.stringify(result.offline)}`);

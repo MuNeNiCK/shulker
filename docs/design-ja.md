@@ -269,7 +269,7 @@ e2e/       試験（Node.js の SDK と mineflayer、ブラウザは Playwright�
 | 2. edge、Web アプリの最小、bot での参加 | 済み（e2e/edge.mjs、e2e/browser.mjs） |
 | 3. Web アプリの残り、名前の永続と鍵、mNi への設置、DNS 2 件 | 済み：設定、プレイヤー数、ワールドの書き出しと取り込み、鍵の書き出しと読み込み、mNi、Pages、R2、DNS |
 | Web アプリの見た目（ランチャー風）、英語と日本語、チュートリアル | 済み（利用者の指示、2026-12-04） |
-| 4. Bedrock | **NetherNet 対応を作っている（2026-12-05 利用者の決定、4.2）**。以下はそれまでの経緯：RakNet の経路は作り、bot では BDS・Geyser とも参加できたが、Bedrock 26.60（2026-10-27）から本物のクライアントは RakNet でつながず、NetherNet（TCP の HTTP シグナリング `GET /v1/join`・`POST /v1/join/{id}`、その後 WebRTC/UDP）だけを使う（GeyserMC のブログ、Minecraft Wiki、Mojang の NetherNet onboarding guide で確認）。調べたこと（2026-12-05）：BDS 1.26.66 は TCP 19132 で HTTP と HTTPS のシグナリングを受ける。プレイヤーの身元（`a=identity`、Minecraft の認証サービスのトークン）の無い offer には答えず `37` を返す。作り直しの案：edge が TCP 19132 の HTTP（または HTTPS）を Host（または SNI）で振り分け、答えの ICE 候補を edge の UDP に書き換え、WebRTC の UDP を ICE のユーザー名と相手のアドレスで振り分けてタブへ運ぶ。HTTPS にするかと、証明書の取り方（Cloudflare のトークン、または `_acme-challenge` の委任）を利用者に聞いている |
+| 4. Bedrock | NetherNet 対応を作り、公開版に置いた（2026-12-05）。確かめたこと：公開の edge を通して、HTTPS（`*.shulker.munenick.me` の証明書、DNS-01）のシグナリングが BDS に届き、BDS の答えが返る。WebRTC の通信が mNi の UDP 19133 → edge → タブと流れ、データチャネルが開く（werift の 2 者で）。RakNet のクライアントには「26.60 以降だけ」と理由が返る。BDS の `GET /v1/join` は、要求の中身によらず空の本文を返す（BDS 自身の振る舞い）。**残り：本物の Bedrock クライアントでの参加（利用者に試してもらう）** |
 | 5. prepared を使うかの判断 | 済み：使わない（8.3） |
 | 安全と上限（7 章）、プレイヤーの IP、サーバーごとのイメージの固定、タブ 1 つの制限 | 済み |
 | 複数のサーバーの同時起動（10 章） | 済み（e2e/browser-bedrock.mjs：1 つのタブで 2 台、それぞれのアドレスで bot が参加） |

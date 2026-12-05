@@ -11,10 +11,12 @@
 //
 //   npm install --prefix e2e/out/bedrock-bot bedrock-protocol@3.61.0     (once: werift and the Bedrock bot)
 //   IMAGE=... node e2e/nethernet.mjs [relay|bds|both]
+//   PUBLIC=1 node e2e/nethernet.mjs relay       (the relay through the public edge: HTTPS signaling on 19132, its UDP)
 import { spawn } from "node:child_process";
 import dgram from "node:dgram";
 import http from "node:http";
 import net from "node:net";
+import tls from "node:tls";
 import { createRequire } from "node:module";
 import { at, makeServer, root, say, sleep } from "./lib.mjs";
 import { Tunnel, makeKey, NAME_OK } from "../web/src/tunnel.ts";
@@ -33,9 +35,11 @@ const KIND_BEDROCK = 2;
 const KIND_SIGNAL = 3;
 const KIND_WEBRTC = 4;
 const result = {};
+const PUBLIC = !!process.env.PUBLIC;
+const TUNNEL = PUBLIC ? "wss://edge.shulker.munenick.me/v1/host" : `ws://127.0.0.1:${HTTP}/v1/host`;
 
 const edgeLog = [];
-const edge = spawn(
+const edge = PUBLIC ? { kill() {}, stderr: { on() {} } } : spawn(
   `${root}edge/target/release/shulker-edge`,
   [
     "--http", `127.0.0.1:${HTTP}`, "--java", "127.0.0.1:25595", "--bedrock", `127.0.0.1:${RAKNET}`,
@@ -50,9 +54,10 @@ await sleep(500);
 /** One HTTP request to the edge's signaling, as a client types `address` (raw: the Host is the player's). */
 function signal(address, method, path, body = "") {
   return new Promise((ok, no) => {
-    const s = net.connect(SIGNALING, "127.0.0.1");
+    // (the public edge: over HTTPS, as a client that finds a certificate does)
+    const s = PUBLIC ? tls.connect({ host: address, port: 19132, servername: address }) : net.connect(SIGNALING, "127.0.0.1");
     let got = "";
-    s.on("connect", () =>
+    s.on(PUBLIC ? "secureConnect" : "connect", () =>
       s.write(
         `${method} ${path} HTTP/1.1\r\nHost: ${address}:19132\r\nContent-Type: application/sdp\r\n` +
           `Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
@@ -121,7 +126,7 @@ async function relayTest() {
   await new Promise((ok) => fake.listen(0, "127.0.0.1", ok));
   const fakePort = fake.address().port;
 
-  const tunnel = await Tunnel.connect(`ws://127.0.0.1:${HTTP}/v1/host`, await makeKey());
+  const tunnel = await Tunnel.connect(TUNNEL, await makeKey());
   const [given] = await tunnel.claim([], 1);
   if (given.status !== NAME_OK) throw new Error("no name");
   const address = tunnel.address(given.name);
@@ -202,7 +207,7 @@ async function bdsTest() {
     await s.configure();
     out.start = await s.start();
     out.transport = (await s.sh("grep -E '^(transport|server-udp-ports)=' /srv/shulker/server.properties")).out;
-    const tunnel = await Tunnel.connect(`ws://127.0.0.1:${HTTP}/v1/host`, await makeKey());
+    const tunnel = await Tunnel.connect(TUNNEL, await makeKey());
     const [given] = await tunnel.claim([], 1);
     const address = tunnel.address(given.name);
     tunnel.onStream = (stream) =>
