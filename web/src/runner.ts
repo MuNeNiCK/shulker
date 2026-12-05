@@ -364,6 +364,8 @@ export class Runner {
     this.vm?.dispose();
     this.vm = undefined;
     this.input = undefined;
+    // (a machine stopped after a failure: the failure and its reason stay shown)
+    if (!why && this.phase[0]() === "failed") return;
     this.set(why ? "failed" : "stopped", why);
   }
 }
