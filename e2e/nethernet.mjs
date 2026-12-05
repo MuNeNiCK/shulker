@@ -10,7 +10,9 @@
 //    (A join cannot be tested here: BDS answers no offer without the player's Minecraft identity.)
 //
 //   npm install --prefix e2e/out/bedrock-bot bedrock-protocol@3.61.0     (once: werift and the Bedrock bot)
-//   IMAGE=... node e2e/nethernet.mjs [relay|bds|both]
+//   IMAGE=... node e2e/nethernet.mjs [relay|bds|both|geyser]
+// 3. (geyser) Paper with Geyser on Shulker's image, Geyser told to take logins Xbox did not sign: a WebRTC client
+//    through the edge, the tab and the guest's UDP port to Geyser itself, if Geyser answers an offer with no identity.
 //   PUBLIC=1 node e2e/nethernet.mjs relay       (the relay through the public edge: HTTPS signaling on 19132, its UDP)
 import { spawn } from "node:child_process";
 import dgram from "node:dgram";
@@ -256,9 +258,60 @@ function raknetBot(address) {
   });
 }
 
+async function geyserTest() {
+  const out = (result.geyser = {});
+  const s = await makeServer({
+    label: "nethernet-geyser",
+    kind: "paper",
+    version: "26.1.2",
+    net: { relay: `ws://127.0.0.1:${HTTP}/v1/wisp/` },
+    env: "SHULKER_GEYSER=true\n",
+  });
+  try {
+    await s.boot();
+    await s.configure();
+    out.first = await s.start();
+    await s.stop();
+    // (Geyser's configuration is written at its first start: told to take logins Xbox did not sign, as the test's are)
+    const cfg = "/srv/shulker/plugins/Geyser-Spigot/config.yml";
+    out.config = (await s.sh(`sed -i 's/validate-bedrock-login: true/validate-bedrock-login: false/' ${cfg} && grep -c 'validate-bedrock-login: false' ${cfg}`)).out;
+    out.second = await s.start();
+    say(`geyser ready: ${JSON.stringify(out)}`);
+    const tunnel = await Tunnel.connect(TUNNEL, await makeKey());
+    const [given] = await tunnel.claim([], 1);
+    const address = tunnel.address(given.name);
+    let flows = 0;
+    tunnel.onStream = (stream) =>
+      void carry(stream, async () => {
+        if (stream.kind === KIND_SIGNAL) return s.vm.port(19132).connect();
+        if (stream.kind === KIND_WEBRTC) return (flows++, datagramLink((port) => s.vm.port(port).udp()));
+        if (stream.kind === KIND_BEDROCK) return s.vm.port(19133).connect();
+        throw new Error("not this test's");
+      });
+    const info = await signal(address, "GET", "/v1/join");
+    out.info = { status: info.status, body: info.body.slice(0, 300) };
+    const c = await client(address);
+    out.offer = { status: c.answer.status, body: c.answer.body.slice(0, 160) };
+    out.answerCandidates = c.answer.body.split("\n").filter((l) => l.startsWith("a=candidate")).map((l) => l.trim());
+    if (/^v=0/.test(c.answer.body)) {
+      await c.pc.setRemoteDescription({ type: "answer", sdp: c.answer.body.replace(/^a=identity:.*\r?\n/m, "") });
+      out.channel = await Promise.race([c.opened.then(() => "open"), sleep(30_000).then(() => "not open in 30 s")]);
+    }
+    out.flows = flows;
+    say(`geyser: ${JSON.stringify(out)}`);
+    console.log("--- geyser's lines\n" + s.text.split("\n").filter((l) => /Geyser|NetherNet|WebRTC|signal/i.test(l)).slice(-12).join("\n"));
+    await c.pc.close();
+    tunnel.close();
+    await s.stop();
+  } finally {
+    s.dispose();
+  }
+}
+
 try {
-  if (which !== "bds") await relayTest();
-  if (which !== "relay") await bdsTest();
+  if (which === "geyser") await geyserTest();
+  else if (which !== "bds") await relayTest();
+  if (which === "bds" || which === "both") await bdsTest();
 } catch (e) {
   result.error = String(e?.stack ?? e);
 }
