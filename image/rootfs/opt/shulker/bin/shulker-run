@@ -34,10 +34,11 @@ if [ -f /etc/shulker/server.properties ]; then
   mv server.properties.new server.properties
   chown minecraft:minecraft server.properties
 fi
-# Bedrock Dedicated Server: RakNet (Shulker's relay speaks it; the server's default is NetherNet), on its usual port,
-# not looking for LAN players
+# Bedrock Dedicated Server: NetherNet (what Bedrock 26.60 and later speak): its signaling on TCP 19132, its media on
+# UDP 19132 (the page carries both from the edge); not looking for LAN players. It takes no RakNet player then.
 if [ "$KIND" = bedrock ] && [ -f server.properties ]; then
-  sed -i -e 's/^transport=.*/transport=raknet/' -e 's/^server-port=.*/server-port=19132/' \
+  sed -i -e 's/^transport=.*/transport=nethernet/' -e 's/^server-port=.*/server-port=19132/' \
+    -e 's/^server-udp-ports=.*/server-udp-ports=19132/' \
     -e 's/^enable-lan-visibility=.*/enable-lan-visibility=false/' server.properties
 fi
 if [ "${SHULKER_EULA:-false}" = true ] && [ "$KIND" != bedrock ]; then
@@ -80,8 +81,8 @@ case "$KIND" in
     ;;
 esac
 
-# Bedrock players come through Shulker's relay (the page carries their batches to it), to the server's RakNet
-if [ "$KIND" = bedrock ] || $geyser; then systemctl start --no-block shulker-bedrock-relay.service; fi
+# Bedrock's RakNet players come through Shulker's relay (the page carries their batches to it), to Geyser's RakNet
+$geyser && systemctl start --no-block shulker-bedrock-relay.service
 
 if [ -n "$SHULKER_NATIVE" ]; then
   cmd=(env LD_LIBRARY_PATH="$SRV" "$SHULKER_NATIVE")
@@ -112,8 +113,9 @@ else
       if [ -s "$STATE/jvm.jsa" ]; then flags+=(-XX:SharedArchiveFile="$STATE/jvm.jsa"); else flags+=(-XX:ArchiveClassesAtExit="$STATE/jvm.jsa"); fi
     fi
   fi
-  # Geyser: RakNet on the Bedrock port (the relay's way in; its default is NetherNet alone), NetherNet beside it,
-  # its own signaling, no STUN (the machine has no way out but the edge's). Every Bedrock player comes from the relay's
+  # Geyser: NetherNet (its signaling on TCP 19132, its media on UDP 19135, which the page carries from the edge) and
+  # RakNet on UDP 19132 (the relay's way in, for older clients); its own signaling, no STUN (the machine has no way out
+  # but the edge's). Every Bedrock player comes from the relay's
   # one address: no RakNet cookie (the relay's RakNet has none; spoofed addresses are the edge's to keep out) and no
   # limits by address (the edge's limits are by the players' own)
   $geyser && flags+=(-DgeyserTransport=both -DgeyserWebrtcPort=19135 -DgeyserSignalingMode=builtin
