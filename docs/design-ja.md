@@ -269,7 +269,7 @@ e2e/       試験（Node.js の SDK と mineflayer、ブラウザは Playwright�
 | 2. edge、Web アプリの最小、bot での参加 | 済み（e2e/edge.mjs、e2e/browser.mjs） |
 | 3. Web アプリの残り、名前の永続と鍵、mNi への設置、DNS 2 件 | 済み：設定、プレイヤー数、ワールドの書き出しと取り込み、鍵の書き出しと読み込み、mNi、Pages、R2、DNS |
 | Web アプリの見た目（ランチャー風）、英語と日本語、チュートリアル | 済み（利用者の指示、2026-12-04） |
-| 4. Bedrock | NetherNet 対応を作り、公開版に置いた（2026-12-05）。確かめたこと：公開の edge を通して、HTTPS（`*.shulker.munenick.me` の証明書、DNS-01）のシグナリングが BDS に届き、BDS の答えが返る。WebRTC の通信が mNi の UDP 19133 → edge → タブと流れ、データチャネルが開く（werift の 2 者で）。RakNet のクライアントには「26.60 以降だけ」と理由が返る。BDS の `GET /v1/join` は、LAN の公開（`enable-lan-visibility`）を切ると空の本文を返すので、入れたままにした（サーバー名・版・人数が返り、公開版で確認）。Geyser の情報も edge を通して返る。Geyser も BDS も、Minecraft の身元の無い offer は断る（Geyser は 401、BDS は 37）ので、本物のサーバーまでの WebRTC は bot では確かめられない。**残り：本物の Bedrock クライアントでの参加（利用者に試してもらう）** |
+| 4. Bedrock | NetherNet 対応を作り、公開版に置いた（2026-12-05）。確かめたこと：公開の edge を通して、HTTPS（`*.shulker.munenick.me` の証明書、DNS-01）のシグナリングが BDS に届き、BDS の答えが返る。WebRTC の通信が mNi の UDP 19133 → edge → タブと流れ、データチャネルが開く（werift の 2 者で。家のネットワークからと、インターネット上の GitHub の実行機から：`.github/workflows/public-nethernet.yml`）。RakNet のクライアントには「26.60 以降だけ」と理由が返る。BDS の `GET /v1/join` は、LAN の公開（`enable-lan-visibility`）を切ると空の本文を返すので、入れたままにした（サーバー名・版・人数が返り、公開版で確認）。Geyser の情報も edge を通して返る。Geyser も BDS も、Minecraft の身元の無い offer は断る（Geyser は 401、BDS は 37）ので、本物のサーバーまでの WebRTC は bot では確かめられない。**残り：本物の Bedrock クライアントでの参加（利用者に試してもらう）** |
 | 5. prepared を使うかの判断 | 済み：使わない（8.3） |
 | 安全と上限（7 章）、プレイヤーの IP、サーバーごとのイメージの固定、タブ 1 つの制限 | 済み |
 | 複数のサーバーの同時起動（10 章） | 済み（e2e/browser-bedrock.mjs：1 つのタブで 2 台、それぞれのアドレスで bot が参加） |
