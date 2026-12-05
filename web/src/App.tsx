@@ -633,7 +633,10 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
   const section = () => path()[0] || "servers";
   const tab = () => (section() === "servers" ? path()[1] || "play" : "");
 
-  const create = async (c: ServerConfig) => {
+  const create = async (made: ServerConfig) => {
+    // (the image's URL is the server's own: the page keeps an image's fetched parts in one file for each URL, which
+    // one machine at a time may open, and servers run at once)
+    const c = { ...made, image: `${IMAGE}${IMAGE.includes("?") ? "&" : "?"}server=${made.id}` };
     await saveServer(c);
     const r = new Runner(c, edge);
     setRunners([...runners(), r]);

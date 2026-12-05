@@ -88,6 +88,7 @@ const en = {
   "console.none": "Nobody is playing.",
   "console.stopped": "The server is not running.",
   "error.otherTab": "This server is running in another tab of this browser.",
+  "error.machine": "The machine did not start. Close other tabs and try again.",
   // the app's settings
   "prefs.title": "Settings",
   "prefs.language": "Language",
@@ -181,6 +182,7 @@ const ja: Record<Key, string> = {
   "console.none": "誰も遊んでいません。",
   "console.stopped": "サーバーは動いていません。",
   "error.otherTab": "このサーバーは、このブラウザの別のタブで動いています。",
+  "error.machine": "マシンが起動しませんでした。ほかのタブを閉じてから、もう一度試してください。",
   "prefs.title": "設定",
   "prefs.language": "言語",
   "prefs.key": "あなたの鍵",

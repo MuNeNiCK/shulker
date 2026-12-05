@@ -1,7 +1,9 @@
-// A Bedrock server made in the web app, in Chromium (headless): the edge (with its Bedrock port) and the dev server on
-// this computer; the page creates a Bedrock (BDS) server, which runs in the tab and holds a name at the edge; a Bedrock
-// bot (bedrock-protocol, offline: the page's online mode is turned off) joins at its address through the edge, and the
-// page counts it; the page stops the server, and the edge answers "offline". Prints `RESULT {...}`.
+// Bedrock servers made in the web app, in Chromium (headless): the edge (with its Bedrock port) and the dev server on
+// this computer. The page creates two Bedrock (BDS) servers, which run in the tab at once, each holding its own name at
+// the edge; a Bedrock bot (bedrock-protocol, offline: the page's online mode is turned off) joins each at its address
+// through the edge, and the page counts it; a command typed in the page's console reaches the server; the edge
+// restarts, and the page comes back to it by itself; the page stops the servers, and the edge answers "offline".
+// Prints `RESULT {...}`.
 //
 //   npm install --prefix e2e/out/bedrock-bot bedrock-protocol@3.61.0     (once)
 //   node e2e/browser-bedrock.mjs
@@ -64,17 +66,21 @@ function bot(address, ms = 300_000) {
 const NAMES = `${process.env.TMPDIR ?? "/tmp"}/shulker-browser-bedrock-names.json`;
 rmSync(NAMES, { force: true });
 const edgeLog = [];
-const edge = run(`${root}edge/target/release/shulker-edge`, [
-  "--http",
-  "127.0.0.1:8787",
-  "--java",
-  "127.0.0.1:25597",
-  "--bedrock",
-  `127.0.0.1:${BEDROCK}`,
-  "--names",
-  NAMES,
-]);
-edge.stderr.on("data", (d) => edgeLog.push(String(d)));
+const startEdge = () => {
+  const e = run(`${root}edge/target/release/shulker-edge`, [
+    "--http",
+    "127.0.0.1:8787",
+    "--java",
+    "127.0.0.1:25597",
+    "--bedrock",
+    `127.0.0.1:${BEDROCK}`,
+    "--names",
+    NAMES,
+  ]);
+  e.stderr.on("data", (d) => edgeLog.push(String(d)));
+  return e;
+};
+let edge = startEdge();
 const vite = run("npx", ["vite", "--port", "5199", "--strictPort"], { cwd: `${root}web` });
 await new Promise((ok) => vite.stdout.on("data", (d) => /Local:/.test(String(d)) && ok()));
 
@@ -84,30 +90,62 @@ const pageLog = [];
 page.on("pageerror", (e) => pageLog.push(`error: ${e.message}`.slice(0, 300)));
 try {
   const ui = host(page, "http://localhost:5199/");
-  await ui.create("bedrock", "latest");
-  result.ready = await ui.running();
-  const address = await ui.address();
-  result.address = address;
-  say(`running at ${address} after ${result.ready} s`);
-  const joined = await bot(address);
-  const { client, ...join } = joined;
-  result.join = join;
-  say(`joined through the edge: ${JSON.stringify(join)}`);
-  if (join.outcome === "spawned") {
-    for (const until = at() + 60; !/Players 1 \//.test(await ui.players()); ) {
-      if (at() > until) break;
-      await sleep(2000);
-    }
-    result.pagePlayers = await ui.players();
-    say(`the page said "${result.pagePlayers}"`);
-    try {
-      client.close();
-    } catch {}
+  const servers = {};
+  // two servers, both running in this tab
+  for (const label of ["Bedrock A", "Bedrock B"]) {
+    await ui.create("bedrock", "latest", label);
+    const ready = await ui.running();
+    servers[label] = { ready, address: await ui.address() };
+    say(`${label} running at ${servers[label].address} after ${ready} s`);
   }
-  await ui.stop();
-  const { client: _, ...offline } = await bot(address, 30_000);
-  result.offline = offline;
-  say(`stopped; a player now: ${JSON.stringify(offline)}`);
+  result.servers = servers;
+  for (const label of Object.keys(servers)) {
+    await ui.select(label);
+    const { client, ...join } = await bot(servers[label].address);
+    servers[label].join = join;
+    if (join.outcome === "spawned") {
+      for (const until = at() + 60; !/Players 1 \//.test(await ui.players()); ) {
+        if (at() > until) break;
+        await sleep(2000);
+      }
+      servers[label].pagePlayers = await ui.players();
+      try {
+        client.close();
+      } catch {}
+    }
+    say(`${label}: joined through the edge ${JSON.stringify(join)}; the page said "${servers[label].pagePlayers}"`);
+  }
+  // a command typed in the page's console (B is shown)
+  const before = (await ui.said("Bedrock B")).length;
+  await ui.type("list");
+  for (const until = at() + 30; !/There are \d+/.test((await ui.said("Bedrock B")).slice(before)); ) {
+    if (at() > until) break;
+    await sleep(1000);
+  }
+  result.typed = ((await ui.said("Bedrock B")).slice(before).match(/There are [^\n]*/) ?? ["(no answer)"])[0];
+  say(`typed "list" in the page's console: ${result.typed}`);
+  // the edge restarts: the page comes back to it and holds its names again, with nothing done in it
+  edge.kill();
+  await sleep(1000);
+  edge = startEdge();
+  const back = at();
+  let rejoin;
+  for (let tries = 1; ; tries++) {
+    const { client: again, ...r } = await bot(servers["Bedrock A"].address, 120_000);
+    rejoin = { ...r, tries };
+    if (r.outcome === "spawned" || at() - back > 180) break;
+    await sleep(2000);
+  }
+  result.afterEdgeRestart = { ...rejoin, sinceRestart: +(at() - back).toFixed(1) };
+  say(`after the edge restarted: ${JSON.stringify(result.afterEdgeRestart)}`);
+  for (const label of Object.keys(servers)) {
+    await ui.select(label);
+    await ui.stop();
+    const { client: _, ...offline } = await bot(servers[label].address, 30_000);
+    servers[label].offline = offline.message;
+  }
+  say(`stopped: ${Object.values(servers).map((x) => x.offline).join(" / ")}`);
+  await ui.remove();
   await ui.remove();
 } catch (e) {
   result.error = String(e?.stack ?? e);

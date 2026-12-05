@@ -31,6 +31,17 @@ const properties = (c: ServerConfig) =>
     .map(([k, v]) => `${k}=${String(v).replace(/[\r\n]/g, " ")}`)
     .join("\n") + "\n";
 
+/** `p`, or an error saying `why` after `ms`. */
+function within<T>(ms: number, why: string, p: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(why)), ms);
+    p.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      (e) => (clearTimeout(timer), reject(e)),
+    );
+  });
+}
+
 /** The port of Shulker's relay for Bedrock players, in the guest. */
 const BEDROCK_RELAY = 19133;
 
@@ -160,7 +171,7 @@ export class Runner {
         await saveServer(this.config);
         this.name[1](this.config.name);
       }
-      const vm = await createMachine({
+      const vm = await within(120_000, t("error.machine"), createMachine({
         kind: "x86_64-light",
         cpus: CPUS,
         memoryMib: MEMORY_MIB,
@@ -168,7 +179,7 @@ export class Runner {
           { image: this.config.image ?? IMAGE, lazy: true, at: opfs(`shulker/servers/${this.config.id}/disk.qcow2`) },
         ],
         net: { relay: `${EDGE}/v1/wisp/` },
-      });
+      }));
       this.vm = vm;
       // (the console through a terminal of the runner's own: kept for a terminal shown later)
       vm.attachTerminal({
@@ -181,7 +192,7 @@ export class Runner {
       vm.on("state", (s) => {
         if (s === "stopped" || s === "error") void this.gone(s === "error" ? "the machine stopped with an error" : "");
       });
-      await vm.start();
+      await within(120_000, t("error.machine"), vm.start());
       await this.agent(vm);
       const c = this.config;
       // (what the image's scripts do beyond the first image's)

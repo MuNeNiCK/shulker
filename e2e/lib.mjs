@@ -187,10 +187,13 @@ export function host(page, url) {
   const phase = () => page.getByTestId("phase").innerText();
   return {
     phase,
-    /** Make a server of `kind` and `version` (online mode off: the bot has no account); it starts at once. */
-    async create(kind, version) {
-      await page.goto(`${url}?lang=en#/servers/list`);
+    /** Make a server of `kind` and `version` (online mode off: the bot has no account), called `label` if given; it
+     *  starts at once. Only the page's hash changes after the first time: its servers keep running. */
+    async create(kind, version, label) {
+      if (!page.url().startsWith(url)) await page.goto(`${url}?lang=en#/servers/list`);
+      else await page.evaluate(() => (location.hash = "#/servers/list"));
       await page.getByTestId("new-server").click();
+      if (label) await page.locator('dialog input[name="label"]').fill(label);
       await page.getByTestId("create-kind").selectOption(kind);
       const versions = page.getByTestId("create-version");
       await versions.locator(`option[value="${version}"]`).waitFor({ state: "attached", timeout: 30_000 });
@@ -213,10 +216,28 @@ export function host(page, url) {
       }
     },
     address: async () => (await page.getByTestId("address").innerText()).trim(),
+    /** Show the server called `label` on the play tab. */
+    async select(label) {
+      await page.evaluate(() => (location.hash = "#/servers/play"));
+      await page.locator(".chooser-button").click();
+      await page.locator(".chooser-list button", { hasText: label }).click();
+    },
+    /** Type `line` on the shown server's console, as a person does (the console tab, its terminal, then Enter). */
+    async type(line) {
+      await page.evaluate(() => (location.hash = "#/servers/console"));
+      await page.locator(".console .xterm").click();
+      await page.keyboard.type(line);
+      await page.keyboard.press("Enter");
+      await page.evaluate(() => (location.hash = "#/servers/play"));
+    },
     /** Start the shown server again (it is stopped). */
     start: () => page.getByTestId("play-button").click(),
     /** What the shown server's console said (a development build). */
-    said: () => page.evaluate(() => window.shulker.runners()[0].said),
+    said: (label) =>
+      page.evaluate(
+        (l) => (l ? window.shulker.runners().find((r) => r.config.label === l) : window.shulker.runners()[0]).said,
+        label,
+      ),
     players: () => page.getByTestId("players").innerText().catch(() => ""),
     async stop() {
       await page.getByTestId("play-button").click();
