@@ -16,7 +16,7 @@ export const say = (s) => process.stderr.write(`[${at().toFixed(1).padStart(6)} 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A machine with a server of `kind`, `version`, `build` (not started yet), its files in e2e/out/`label`. */
-export async function makeServer({ label, kind, version, build = "latest", net, properties = "", heap = 2048 }) {
+export async function makeServer({ label, kind, version, build = "latest", net, properties = "", env = "", heap = 2048 }) {
   const out = `${root}e2e/out/${label}`;
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -68,7 +68,7 @@ export async function makeServer({ label, kind, version, build = "latest", net, 
   s.configure = async () => {
     await vm.writeFile(
       "/etc/shulker/server.env",
-      `SHULKER_KIND=${kind}\nSHULKER_VERSION=${version}\nSHULKER_BUILD=${build}\nSHULKER_EULA=true\nSHULKER_HEAP_MB=${heap}\n`,
+      `SHULKER_KIND=${kind}\nSHULKER_VERSION=${version}\nSHULKER_BUILD=${build}\nSHULKER_EULA=true\nSHULKER_HEAP_MB=${heap}\n${env}`,
     );
     await vm.writeFile(
       "/etc/shulker/server.properties",
@@ -83,9 +83,9 @@ export async function makeServer({ label, kind, version, build = "latest", net, 
     if (r.code !== 0) throw new Error(`systemctl start shulker: ${r.out}`);
     await s.until(/\[shulker\] starting/, 1_800_000, from);
     const installed = +(at() - t).toFixed(1);
-    await s.until(/Done \(\d|Listening on \/|Server started\./, 1_800_000, from);
+    await s.until(/Done \([\d.,]+s\)! For help|Listening on \/|Server started\./, 1_800_000, from);
     const ready = +(at() - t).toFixed(1);
-    const said = (s.text.slice(from).match(/Done \([^)]*\)/) ?? [""])[0];
+    const said = (s.text.slice(from).match(/Done \([^)]*\)(?=! For help)/) ?? [""])[0];
     return { installed, ready, said };
   };
   /** Stop the server as the page does: the seconds it took, and the JVM caches it kept. */

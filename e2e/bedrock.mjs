@@ -6,6 +6,7 @@
 //
 //   npm install --prefix e2e/out/bedrock-bot bedrock-protocol@3.61.0     (once: its git dependency is not pnpm's)
 //   IMAGE=image/out-next/shulker-x86_64.qcow2 node e2e/bedrock.mjs [VERSION]
+//   GEYSER=1 ... node e2e/bedrock.mjs [PAPER_VERSION]   (Paper with Geyser and Floodgate instead of BDS)
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { join as path } from "node:path";
@@ -59,13 +60,16 @@ function bot(address, ms = 300_000) {
   });
 }
 
+const GEYSER = !!process.env.GEYSER;
+result.kind = GEYSER ? "paper+geyser" : "bedrock";
 const s = await makeServer({
-  label: "edge-bedrock",
-  kind: "bedrock",
-  version,
+  label: GEYSER ? "edge-geyser" : "edge-bedrock",
+  kind: GEYSER ? "paper" : "bedrock",
+  version: GEYSER && version === "latest" ? "26.1.2" : version,
   net: { relay: `ws://127.0.0.1:${HTTP}/v1/wisp/` },
   // (the bot has no account: no online mode, and so no allowlist, which BDS turns on by default)
   properties: "allow-list=false\n",
+  env: GEYSER ? "SHULKER_GEYSER=true\n" : "",
 });
 const edge = spawn(
   path(root, "edge/target/release/shulker-edge"),
@@ -84,6 +88,15 @@ try {
   await s.configure();
   result.start = await s.start();
   say(`ready: ${JSON.stringify(result.start)}`);
+  if (GEYSER) {
+    // Geyser's configuration is written at its first start: the bot's login is not signed by Xbox Live, which Geyser
+    // checks unless told not to
+    result.firstStop = await s.stop();
+    const cfg = "/srv/shulker/plugins/Geyser-Spigot/config.yml";
+    result.geyserConfig = (await s.sh(`sed -i 's/validate-bedrock-login: true/validate-bedrock-login: false/' ${cfg} && grep -n 'validate-bedrock-login' ${cfg}`)).out;
+    result.second = await s.start();
+    say(`again, Geyser told to take unsigned logins: ${JSON.stringify(result.second)} ${result.geyserConfig}`);
+  }
   result.relay = (await s.sh("systemctl is-active shulker-bedrock-relay")).out;
 
   const tunnel = await Tunnel.connect(`ws://127.0.0.1:${HTTP}/v1/host`, await makeKey());

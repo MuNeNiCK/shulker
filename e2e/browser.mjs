@@ -27,15 +27,23 @@ const run = (cmd, args, opts) => {
 
 rmSync(`${root}e2e/out/browser`, { recursive: true, force: true });
 const edgeLog = [];
-const edge = run(`${root}edge/target/release/shulker-edge`, [
-  "--http",
-  "127.0.0.1:8787",
-  "--java",
-  `127.0.0.1:${JAVA}`,
-  "--names",
-  `/tmp/shulker-browser-names.json`,
-]);
-edge.stderr.on("data", (d) => edgeLog.push(String(d)));
+const NAMES = `${process.env.TMPDIR ?? "/tmp"}/shulker-browser-names.json`;
+rmSync(NAMES, { force: true });
+const startEdge = () => {
+  const e = run(`${root}edge/target/release/shulker-edge`, [
+    "--http",
+    "127.0.0.1:8787",
+    "--java",
+    `127.0.0.1:${JAVA}`,
+    "--bedrock",
+    "127.0.0.1:19198",
+    "--names",
+    NAMES,
+  ]);
+  e.stderr.on("data", (d) => edgeLog.push(String(d)));
+  return e;
+};
+let edge = startEdge();
 const vite = run("npx", ["vite", "--port", "5199", "--strictPort"], { cwd: `${root}web` });
 await new Promise((ok) => vite.stdout.on("data", (d) => /Local:/.test(String(d)) && ok()));
 
@@ -74,6 +82,19 @@ try {
   result.secondJoin = await join({ host: "127.0.0.1", port: JAVA, fakeHost: address, version });
   result.secondSeenAs = ((await ui.said()).match(/shulker_bot\[\/([^\]]+)\]/) ?? [])[1];
   say(`second start: ready ${result.secondReady} s, joined ${JSON.stringify(result.secondJoin)}, seen at ${result.secondSeenAs}`);
+  // the edge restarts: the page connects again and claims its name, with nothing done in it
+  edge.kill();
+  await sleep(1000);
+  edge = startEdge();
+  const back = at();
+  for (;;) {
+    const st = await status({ host: "127.0.0.1", port: JAVA, address }).catch(() => undefined);
+    if (st?.version?.name && st.version.name !== "Shulker") break;
+    if (at() - back > 120) throw new Error("the page did not come back to the edge in 2 minutes");
+    await sleep(1000);
+  }
+  result.backAfterEdgeRestart = +(at() - back).toFixed(1);
+  say(`the edge restarted: the server answered through it again ${result.backAfterEdgeRestart} s later`);
   await ui.stop();
   await ui.remove();
 } catch (e) {

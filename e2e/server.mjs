@@ -3,7 +3,8 @@
 // offline mode) joins through a bridge on 127.0.0.1 to the guest's port; the server is stopped as the page stops it
 // (which writes its AOT cache), started again and joined again. Prints what it measured as `RESULT {...}`.
 //
-//   node e2e/server.mjs KIND VERSION [BUILD]     (CPUS, MEM: the machine's processors and MiB; AOT=off: no cache)
+//   node e2e/server.mjs KIND VERSION [BUILD]     (CPUS, MEM: the machine's processors and MiB; AOT=off: no cache;
+//                                                ROUNDS=1: the first start only)
 import { writeFileSync } from "node:fs";
 import net from "node:net";
 import { join, makeServer, say } from "./lib.mjs";
@@ -36,7 +37,7 @@ try {
   say("the guest agent answers");
   await s.configure();
   if (aot) await s.sh(`echo SHULKER_AOT=off >> /etc/shulker/server.env`);
-  for (const label of ["first", "second"]) {
+  for (const label of process.env.ROUNDS === "1" ? ["first"] : ["first", "second"]) {
     result[label] = await s.start();
     say(`${label}: ${JSON.stringify(result[label])}`);
     result[`${label}Join`] = await join({ host: "127.0.0.1", port, version });
