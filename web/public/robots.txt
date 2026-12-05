@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+# (the servers' disk images: large, and nothing to read)
+Disallow: /image/
+
+Sitemap: https://shulker.munenick.me/sitemap.xml

@@ -34,7 +34,7 @@ const EN: Doc = {
       id: "before",
       title: "Before you start",
       text: [
-        "Use Chrome or Edge on a computer. Each server uses up to 4 GB of memory and 4 processor threads of this computer, so close what you do not need.",
+        "Use Chrome or Edge on a computer. The server runs on this computer: while it runs, it uses about 4–5 GB of memory (a Bedrock server about 2 GB) and 4 processor threads, and servers running at once add up. Close what you do not need.",
         "The server runs only while its tab is open. Keep the tab open (it may be in the background) while people play.",
       ],
     },
@@ -159,7 +159,7 @@ const JA: typeof EN = {
       id: "before",
       title: "はじめる前に",
       text: [
-        "パソコンの Chrome か Edge を使ってください。サーバー 1 台につき、このパソコンのメモリを最大 4 GB、プロセッサーのスレッドを 4 つ使います。使わないものは閉じておいてください。",
+        "パソコンの Chrome か Edge を使ってください。サーバーはこのパソコンで動きます。動いている間、サーバー 1 台につきメモリを約 4〜5 GB（Bedrock のサーバーは約 2 GB）、プロセッサーのスレッドを 4 つ使い、同時に動かすとその分増えます。使わないものは閉じておいてください。",
         "サーバーは、そのタブを開いている間だけ動きます。遊んでいる間はタブを開いたままにしてください（裏に回っていても大丈夫です）。",
       ],
     },

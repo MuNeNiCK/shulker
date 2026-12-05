@@ -24,6 +24,7 @@ import {
   saveServer,
 } from "./store.ts";
 import { HowItWorks } from "./HowItWorks.tsx";
+import { describePage } from "./seo.ts";
 import { Tutorial } from "./Tutorial.tsx";
 import { GEYSER_KINDS, KINDS, kindLabel, versionsOf } from "./versions.ts";
 
@@ -32,10 +33,20 @@ import { GEYSER_KINDS, KINDS, kindLabel, versionsOf } from "./versions.ts";
 if (location.hash.startsWith("#/")) history.replaceState(null, "", location.hash.slice(1) + location.search);
 const route = () => location.pathname.replace(/^\/+/, "").split("/");
 const [path, setPath] = createSignal(route());
-window.addEventListener("popstate", () => setPath(route()));
+window.addEventListener("popstate", () => {
+  setPath(route());
+  describePage();
+});
+describePage();
+/** The page's language chosen: its words, and its head. */
+const chooseLang = (l: Parameters<typeof setLang>[0]) => {
+  setLang(l);
+  describePage();
+};
 const go = (to: string) => {
   history.pushState(null, "", `/${to}${location.search}`);
   setPath(route());
+  describePage();
   // (a link to a part of a guide, the tutorial's or how it works': shown once the page has it)
   const m = /^(tutorial|how)\/(.+)$/.exec(to);
   if (m) setTimeout(() => document.getElementById(`${m[1]}-${m[2]}`)?.scrollIntoView(), 0);
@@ -238,6 +249,10 @@ function CreateDialog(props: { onCreate: (c: ServerConfig) => void; onClose: () 
             </select>
           </label>
         </div>
+        {/* (what it takes of this computer: not to be missed, not to stand out) */}
+        <p class="create-note" data-testid="create-resources">
+          {t(kind() === "bedrock" ? "create.resourcesBedrock" : "create.resources")}
+        </p>
         <Settings value={properties()} onChange={setProperties} />
         <Show when={GEYSER_KINDS.includes(kind())}>
           <label class="toggle">
@@ -921,7 +936,7 @@ function SettingsPage() {
         <div class="row">
           <For each={LANGS}>
             {(l) => (
-              <button class={["mc", { green: lang() === l.lang }]} onClick={() => setLang(l.lang)}>
+              <button class={["mc", { green: lang() === l.lang }]} onClick={() => chooseLang(l.lang)}>
                 {l.label}
               </button>
             )}
@@ -1031,7 +1046,7 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
         <div class="lang-switch">
           <For each={LANGS}>
             {(l) => (
-              <button class={{ on: lang() === l.lang }} onClick={() => setLang(l.lang)}>
+              <button class={{ on: lang() === l.lang }} onClick={() => chooseLang(l.lang)}>
                 {l.lang.toUpperCase()}
               </button>
             )}

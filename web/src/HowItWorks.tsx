@@ -25,7 +25,7 @@ const EN: Doc = {
       id: "machine",
       title: "The machine in the tab",
       text: [
-        "Each server runs in its own machine: an x86-64 computer running Linux, emulated in the page (Tidemark's light machines), with 4 processor threads and 4 GB of memory of this computer.",
+        "Each server runs in its own machine: an x86-64 computer running Linux, emulated in the page (Tidemark's light machines), with 4 processor threads and 4 GB of memory. With what the emulation itself needs, the tab uses about 4–5 GB of this computer's memory for a Java Edition server, about 2 GB for a Bedrock server.",
         "Its disk starts from Shulker's image (Debian, with Java 8, 17, 21 and 25, and Shulker's scripts), read from this site as needed. What the server writes (its world, its settings, its files) is kept in this browser's storage, on this computer, one disk for each server.",
         "At its first start, the server software (Vanilla, Paper, Fabric, Bedrock Dedicated Server, …) is downloaded from its makers. The server runs only while its tab is open.",
         "The machine is emulated, so the server runs several times slower than on a computer of its own.",
@@ -96,7 +96,7 @@ const JA: Doc = {
       id: "machine",
       title: "タブの中のマシン",
       text: [
-        "サーバーは 1 台ずつ、自分のマシンで動きます。ページの中で再現した x86-64 のコンピューター（Tidemark の light machine）で、Linux が動いています。このパソコンのプロセッサーのスレッドを 4 つ、メモリを 4 GB 使います。",
+        "サーバーは 1 台ずつ、自分のマシンで動きます。ページの中で再現した x86-64 のコンピューター（Tidemark の light machine）で、Linux が動いています。マシンにはプロセッサーのスレッドを 4 つ、メモリを 4 GB 割り当てます。再現の仕組みの分も合わせて、タブはこのパソコンのメモリを、Java 版のサーバーで約 4〜5 GB、Bedrock のサーバーで約 2 GB 使います。",
         "ディスクは Shulker のイメージ（Debian、Java 8・17・21・25、Shulker のスクリプト）から始まり、必要な部分だけこのサイトから読み込みます。サーバーが書いたもの（ワールド、設定、ファイル）は、このパソコンのブラウザの保存領域に、サーバーごとのディスクとして残ります。",
         "初めて起動したときに、サーバーソフト（Vanilla、Paper、Fabric、Bedrock Dedicated Server など）を配布元からダウンロードします。サーバーは、タブを開いている間だけ動きます。",
         "マシンを再現しているので、専用のパソコンで動かすより何倍も遅くなります。",

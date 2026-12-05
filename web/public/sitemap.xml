@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://shulker.munenick.me/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://shulker.munenick.me/?lang=en" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://shulker.munenick.me/?lang=ja" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://shulker.munenick.me/" />
+  </url>
+  <url>
+    <loc>https://shulker.munenick.me/tutorial</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://shulker.munenick.me/tutorial?lang=en" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://shulker.munenick.me/tutorial?lang=ja" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://shulker.munenick.me/tutorial" />
+  </url>
+  <url>
+    <loc>https://shulker.munenick.me/how</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://shulker.munenick.me/how?lang=en" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://shulker.munenick.me/how?lang=ja" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://shulker.munenick.me/how" />
+  </url>
+</urlset>
