@@ -226,7 +226,10 @@ export function host(page, url) {
      *  the one shown), its terminal, then Enter. */
     async type(line, label) {
       await page.evaluate(() => (location.hash = "#/servers/console"));
-      if (label) await page.getByTestId("console-servers").locator("button", { hasText: label }).click();
+      if (label) {
+        await page.locator(".console-tab .chooser-button").click();
+        await page.locator(".console-tab .chooser-list button", { hasText: label }).click();
+      }
       await page.locator(".console .xterm").click();
       await page.keyboard.type(line);
       await page.keyboard.press("Enter");

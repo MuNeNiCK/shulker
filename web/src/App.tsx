@@ -313,6 +313,54 @@ function SettingsDialog(props: { runner: Runner; onClose: () => void }) {
   );
 }
 
+/** The server chooser: the server shown, and a list of them all to choose another (opening up, or down). */
+function ServerChooser(props: {
+  runners: Runner[];
+  current: Runner | undefined;
+  onSelect: (id: string) => void;
+  down?: boolean;
+}) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <div class="chooser" data-testid="chooser">
+      <Show when={props.current}>
+        {(runner) => (
+          <button class="chooser-button" onClick={() => setOpen(!open())}>
+            <Icon kind={runner().config.kind} />
+            <span>
+              <strong>{runner().config.label}</strong>
+              <small>
+                {kindLabel(runner().config.kind)} {runner().config.version}
+              </small>
+            </span>
+            <span class="caret">▾</span>
+          </button>
+        )}
+      </Show>
+      <Show when={open()}>
+        <div class={["chooser-list", { down: !!props.down }]}>
+          <For each={props.runners}>
+            {(x) => (
+              <button
+                onClick={() => {
+                  props.onSelect(x.config.id);
+                  setOpen(false);
+                }}
+              >
+                <Icon kind={x.config.kind} />
+                <span>
+                  <strong>{x.config.label}</strong>
+                  <small>{phaseText(x.phase[0]())}</small>
+                </span>
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
 /** The play tab: the landscape, the server's name and state, and the bar below. */
 function PlayTab(props: {
   runners: Runner[];
@@ -321,7 +369,6 @@ function PlayTab(props: {
   onSelect: (id: string) => void;
   onCreate: () => void;
 }) {
-  const [open, setOpen] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
   const r = () => props.current;
   const press = () => {
@@ -383,42 +430,7 @@ function PlayTab(props: {
         </div>
       </div>
       <div class="playbar">
-        <div class="chooser">
-          <Show when={r()}>
-            {(runner) => (
-              <button class="chooser-button" onClick={() => setOpen(!open())}>
-                <Icon kind={runner().config.kind} />
-                <span>
-                  <strong>{runner().config.label}</strong>
-                  <small>
-                    {kindLabel(runner().config.kind)} {runner().config.version}
-                  </small>
-                </span>
-                <span class="caret">▾</span>
-              </button>
-            )}
-          </Show>
-          <Show when={open()}>
-            <div class="chooser-list">
-              <For each={props.runners}>
-                {(x) => (
-                  <button
-                    onClick={() => {
-                      props.onSelect(x.config.id);
-                      setOpen(false);
-                    }}
-                  >
-                    <Icon kind={x.config.kind} />
-                    <span>
-                      <strong>{x.config.label}</strong>
-                      <small>{phaseText(x.phase[0]())}</small>
-                    </span>
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
-        </div>
+        <ServerChooser runners={props.runners} current={r()} onSelect={props.onSelect} />
         <button
           class={["play-button", { stop: r()?.phase[0]() === "running" }]}
           data-testid="play-button"
@@ -547,24 +559,9 @@ function ConsoleTab(props: { runners: Runner[]; current: Runner | undefined; onS
         {(r) => (
           <>
             <div class="console-side">
-              {/* the servers: the one chosen is the console shown, and the one typed to */}
-              <h3 class="pixel">{t("console.servers")}</h3>
-              <div class="console-servers" data-testid="console-servers">
-                <For each={props.runners}>
-                  {(x) => (
-                    <button
-                      class={["console-server", { selected: x === r() }]}
-                      onClick={() => props.onSelect(x.config.id)}
-                    >
-                      <Icon kind={x.config.kind} size={20} />
-                      <span>
-                        <strong>{x.config.label}</strong>
-                        <small class={`phase-text ${x.phase[0]()}`}>{phaseText(x.phase[0]())}</small>
-                      </span>
-                    </button>
-                  )}
-                </For>
-              </div>
+              {/* the server chosen is the console shown, and the one typed to */}
+              <ServerChooser runners={props.runners} current={r()} onSelect={props.onSelect} down />
+              <p class={`phase-text ${r().phase[0]()}`}>{phaseText(r().phase[0]())}</p>
               <h3 class="pixel">{t("console.players")}</h3>
               <Show when={r().status[0]()} fallback={<p class="hint">{t("console.stopped")}</p>}>
                 {(s) => (
