@@ -8,8 +8,9 @@ for the host or the players, no port forwarding.
 - Java Edition servers: Vanilla, Paper, Folia, Purpur, Fabric, Quilt, Forge, NeoForge (Java 8, 17, 21 and 25)
 - Bedrock Edition servers (BDS), at the same kind of address (port 19132); Paper and Purpur servers can take Bedrock
   players too (Geyser, Floodgate)
-- Several servers, each with its own address, running at once; a console for the server's commands; settings, worlds
-  exported and imported; English and Japanese
+- Several servers, each with its own address, running at once; a console for the server's commands; the server's files
+  (mods, plugins, settings) in the page; settings, worlds exported and imported; a tutorial and a page on how it works;
+  English and Japanese
 
 The design is in [docs/design-ja.md](docs/design-ja.md) (Japanese); the tunnel between a tab and the edge in
 [docs/tunnel.md](docs/tunnel.md).

@@ -7,7 +7,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 
-import { BOOK, GEAR, LOGO, blockIcon, drawLandscape } from "./art.ts";
+import { BOOK, GEAR, LOGO, TORCH, blockIcon, drawLandscape } from "./art.ts";
 import { IMAGE } from "./config.ts";
 import { Edge } from "./edge.ts";
 import { LANGS, lang, setLang, t } from "./i18n.ts";
@@ -23,6 +23,7 @@ import {
   removeServerFiles,
   saveServer,
 } from "./store.ts";
+import { HowItWorks } from "./HowItWorks.tsx";
 import { Tutorial } from "./Tutorial.tsx";
 import { GEYSER_KINDS, KINDS, kindLabel, versionsOf } from "./versions.ts";
 
@@ -35,9 +36,9 @@ window.addEventListener("popstate", () => setPath(route()));
 const go = (to: string) => {
   history.pushState(null, "", `/${to}${location.search}`);
   setPath(route());
-  // (a link to a part of the tutorial: shown once the page has it)
-  const part = /^tutorial\/(.+)$/.exec(to)?.[1];
-  if (part) setTimeout(() => document.getElementById(`tutorial-${part}`)?.scrollIntoView(), 0);
+  // (a link to a part of a guide, the tutorial's or how it works': shown once the page has it)
+  const m = /^(tutorial|how)\/(.+)$/.exec(to);
+  if (m) setTimeout(() => document.getElementById(`${m[1]}-${m[2]}`)?.scrollIntoView(), 0);
 };
 // (the page's own links move within it, without loading it again)
 document.addEventListener("click", (e) => {
@@ -999,10 +1000,10 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
   window.addEventListener("beforeunload", (e) => {
     if (runners().some((r) => !idle(r.phase[0]()))) e.preventDefault();
   });
-  // (a section's link to a part of the tutorial: /tutorial/<part>)
-  const scrollTutorial = () => {
+  // (a link to a part of a guide: /tutorial/<part>, /how/<part>)
+  const scrollGuide = () => {
     const part = path()[1];
-    if (section() === "tutorial" && part) document.getElementById(`tutorial-${part}`)?.scrollIntoView();
+    if (part) document.getElementById(`${section()}-${part}`)?.scrollIntoView();
   };
 
   return (
@@ -1021,6 +1022,10 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
         <a class={["rail-item", { on: section() === "tutorial" }]} href="/tutorial">
           <span class="rail-icon" innerHTML={BOOK} />
           <span>{t("nav.tutorial")}</span>
+        </a>
+        <a class={["rail-item", { on: section() === "how" }]} href="/how">
+          <span class="rail-icon" innerHTML={TORCH} />
+          <span>{t("nav.how")}</span>
         </a>
         <span class="spacer" />
         <div class="lang-switch">
@@ -1091,8 +1096,13 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
           </div>
         </Show>
         <Show when={section() === "tutorial"}>
-          <div class="page" ref={() => queueMicrotask(scrollTutorial)}>
+          <div class="page" ref={() => queueMicrotask(scrollGuide)}>
             <Tutorial />
+          </div>
+        </Show>
+        <Show when={section() === "how"}>
+          <div class="page" ref={() => queueMicrotask(scrollGuide)}>
+            <HowItWorks />
           </div>
         </Show>
         <Show when={section() === "settings"}>

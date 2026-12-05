@@ -9,6 +9,7 @@ const en = {
   // the rail and tabs
   "nav.servers": "Servers",
   "nav.tutorial": "Tutorial",
+  "nav.how": "How it works",
   "nav.settings": "Settings",
   "tab.play": "Play",
   "tab.servers": "My servers",
@@ -139,6 +140,7 @@ type Key = keyof typeof en;
 const ja: Record<Key, string> = {
   "nav.servers": "サーバー",
   "nav.tutorial": "チュートリアル",
+  "nav.how": "仕組み",
   "nav.settings": "設定",
   "tab.play": "プレイ",
   "tab.servers": "マイサーバー",

@@ -1,13 +1,17 @@
-// The tutorial: how a host makes a server and shares it, how players join, and what to do when something goes wrong,
-// in the page's language.
+// The tutorial: how a host makes a server and shares it, how players join, how mods and plugins are added, and what to
+// do when something goes wrong, in the page's language. Guide renders it, and the page on how Shulker works.
 
 import { For, Show } from "solid-js";
 
 import { lang } from "./i18n.ts";
 
-interface Section {
+export interface Section {
   id: string;
   title: string;
+  /** paragraphs before the steps */
+  intro?: string[];
+  /** a diagram: boxes from left to right, joined by arrows */
+  flow?: { title: string; text: string }[];
   /** paragraphs */
   text?: string[];
   /** numbered steps */
@@ -16,7 +20,13 @@ interface Section {
   faq?: [string, string][];
 }
 
-const EN: { title: string; lead: string; sections: Section[] } = {
+export interface Doc {
+  title: string;
+  lead: string;
+  sections: Section[];
+}
+
+const EN: Doc = {
   title: "How to play with Shulker",
   lead: "Shulker runs a real Minecraft server inside your browser tab. Your friends join it from Minecraft, as they would any server. Nothing to install, no port forwarding.",
   sections: [
@@ -48,7 +58,9 @@ const EN: { title: string; lead: string; sections: Section[] } = {
         "Paste the address (like k3x9q2.shulker.munenick.me) into “Server Address”, and press “Done”.",
         "Choose the server in the list and press “Join Server”.",
       ],
-      text: ["Players do not need Shulker or any mod: the usual Minecraft is enough."],
+      text: [
+        "Players do not need Shulker: the usual Minecraft is enough. A server with mods may need the same mods in the players' Minecraft (see “Add mods and plugins”).",
+      ],
     },
     {
       id: "join-bedrock",
@@ -60,6 +72,29 @@ const EN: { title: string; lead: string; sections: Section[] } = {
         "Choose the server and press “Join Server”.",
       ],
       text: ["Switch, PlayStation and Xbox cannot add servers of their own, so they cannot join."],
+    },
+    {
+      id: "mods",
+      title: "Add mods and plugins",
+      intro: [
+        "Mods and plugins are .jar files in the server's folder: mods in “mods” (Fabric, Quilt, Forge, NeoForge servers), plugins in “plugins” (Paper, Purpur, Folia servers). Vanilla and Bedrock (BDS) servers take neither.",
+      ],
+      steps: [
+        "On your computer, download the mod or plugin for the server's software and Minecraft version, from a site such as Modrinth or CurseForge. Many mods need others (Fabric API, for instance): download those too.",
+        "Open the Files tab and choose the server. If it is stopped, press “Start the machine”: the machine starts without the server, and its files can be changed.",
+        "Press “mods” (or “plugins”), then “Add files”, and choose the .jar files. You can also drop them onto the list.",
+        "Press “Start the server” (or Play). Mods and plugins are read when the server starts: after a change while it runs, stop it and start it again.",
+      ],
+    },
+    {
+      id: "files",
+      title: "The server's files",
+      text: [
+        "The Files tab shows the server's whole folder. Text files (settings of the server, of mods in “config”, of plugins in “plugins/<name>”) open in the page: change them and press Save. Delete removes a file or a folder; Download saves a copy on your computer.",
+        "Data packs go in “world/datapacks”. The lines of server.properties that the server's settings dialog has are written again from the dialog at each start.",
+        "Players need the same mods in their Minecraft when a mod adds things they see (blocks, items, creatures). Plugins, and mods made for servers only, need nothing on their side. For a modpack, players install the same pack in the CurseForge app or the Modrinth App.",
+        "The server reaches the internet only for what Shulker allows (Mojang, the server software's sites, Modrinth). Parts of a mod or plugin that need other sites (update checks, statistics, chat bridges) do not work.",
+      ],
     },
     {
       id: "online",
@@ -104,6 +139,10 @@ const EN: { title: string; lead: string; sections: Section[] } = {
           "The server runs inside the browser, several times slower than on a computer of its own. Fewer players and a smaller view distance help.",
         ],
         [
+          "The server does not start after adding a mod",
+          "Open the Console tab and read the last lines. Most often the mod is for another Minecraft version or another kind of server, or it needs another mod. Remove it in the Files tab (start the machine first) and try again.",
+        ],
+        [
           "Players of the other edition cannot join",
           "A Bedrock (BDS) server takes Bedrock Edition players only. A Paper or Purpur server takes Java Edition players, and Bedrock Edition players too when its settings say so (Geyser): then both join at the same address.",
         ],
@@ -144,7 +183,9 @@ const JA: typeof EN = {
         "「サーバーアドレス」に、もらったアドレス（k3x9q2.shulker.munenick.me のような形）を貼り付け、「完了」を押します。",
         "一覧からサーバーを選んで「サーバーに接続」を押します。",
       ],
-      text: ["プレイヤーは Shulker も Mod も要りません。いつもの Minecraft だけで参加できます。"],
+      text: [
+        "プレイヤーは Shulker を使う必要はありません。いつもの Minecraft だけで参加できます。Mod を入れたサーバーでは、プレイヤーの Minecraft にも同じ Mod が要ることがあります（「Mod・プラグインを入れる」）。",
+      ],
     },
     {
       id: "join-bedrock",
@@ -156,6 +197,29 @@ const JA: typeof EN = {
         "サーバーを選んで「サーバーに参加」を押します。",
       ],
       text: ["Switch・PlayStation・Xbox はサーバーを自分で追加できないため、参加できません。"],
+    },
+    {
+      id: "mods",
+      title: "Mod・プラグインを入れる",
+      intro: [
+        "Mod やプラグインは、サーバーのフォルダーに置く .jar ファイルです。Mod は「mods」（Fabric・Quilt・Forge・NeoForge のサーバー）、プラグインは「plugins」（Paper・Purpur・Folia のサーバー）に置きます。Vanilla と Bedrock (BDS) のサーバーには入れられません。",
+      ],
+      steps: [
+        "自分のパソコンで、サーバーの種類と Minecraft のバージョンに合う Mod やプラグインを、Modrinth や CurseForge などのサイトからダウンロードします。ほかの Mod が必要な Mod（Fabric API など）も多いので、それも一緒にダウンロードします。",
+        "「ファイル」タブを開き、サーバーを選びます。サーバーが止まっていたら「マシンを起動」を押します。サーバーは起動せずにマシンだけ動き、ファイルを変えられるようになります。",
+        "「mods」（または「plugins」）を押してから「ファイルを追加」を押し、.jar ファイルを選びます。一覧にドラッグ＆ドロップしても追加できます。",
+        "「サーバーを起動」（またはプレイ）を押します。Mod やプラグインはサーバーの起動時に読み込まれます。動いている間に変えたときは、いったん止めてから起動し直してください。",
+      ],
+    },
+    {
+      id: "files",
+      title: "サーバーのファイル",
+      text: [
+        "「ファイル」タブには、サーバーのフォルダー全体が出ます。文字のファイル（サーバーの設定、「config」にある Mod の設定、「plugins/<名前>」にあるプラグインの設定など）はページの中で開けるので、直して「保存」を押します。「削除」でファイルやフォルダーを消し、「ダウンロード」で自分のパソコンにコピーを保存します。",
+        "データパックは「world/datapacks」に置きます。server.properties のうち、サーバーの設定画面にある項目は、起動のたびに設定画面の値で書き直されます。",
+        "ブロックやアイテム、生き物など、プレイヤーに見えるものを足す Mod は、プレイヤーの Minecraft にも同じ Mod が要ります。プラグインと、サーバー専用の Mod は、プレイヤーの側には何も要りません。Mod パックなら、プレイヤーは CurseForge のアプリや Modrinth App で同じパックを入れます。",
+        "サーバーがインターネットにつなげるのは、Shulker が許したところ（Mojang、サーバーソフトの配布元、Modrinth）だけです。Mod やプラグインのうち、ほかのサイトにつなぐ機能（更新の確認、統計の送信、チャットの連携など）は動きません。",
+      ],
     },
     {
       id: "online",
@@ -200,6 +264,10 @@ const JA: typeof EN = {
           "サーバーはブラウザの中で動いているので、専用のパソコンより何倍も遅くなります。人数を減らしたり、描画距離を短くしたりすると軽くなります。",
         ],
         [
+          "Mod を入れたらサーバーが起動しない",
+          "「コンソール」タブで最後のほうの行を読んでください。多いのは、Mod が別の Minecraft のバージョン用か別の種類のサーバー用、または、ほかの Mod が必要なときです。「ファイル」タブで（先にマシンを起動して）その Mod を消してから、もう一度試してください。",
+        ],
+        [
           "別のエディションの人が入れない",
           "Bedrock (BDS) のサーバーには Bedrock Edition の人だけが参加できます。Paper と Purpur のサーバーは、設定で「Bedrock Edition の人も参加できるようにする（Geyser）」をオンにすると、両方のエディションの人が同じアドレスで参加できます。",
         ],
@@ -208,19 +276,39 @@ const JA: typeof EN = {
   ],
 };
 
-export function Tutorial() {
-  const doc = () => (lang() === "ja" ? JA : EN);
+/** A guide: its title, its lead, its parts' links, and its parts (`base` names their paths: /<base>/<part>). */
+export function Guide(props: { doc: Doc; base: string }) {
   return (
     <article class="tutorial">
-      <h1>{doc().title}</h1>
-      <p class="lead">{doc().lead}</p>
+      <h1>{props.doc.title}</h1>
+      <p class="lead">{props.doc.lead}</p>
       <nav class="toc">
-        <For each={doc().sections}>{(s) => <a href={`/tutorial/${s.id}`}>{s.title}</a>}</For>
+        <For each={props.doc.sections}>{(s) => <a href={`/${props.base}/${s.id}`}>{s.title}</a>}</For>
       </nav>
-      <For each={doc().sections}>
+      <For each={props.doc.sections}>
         {(s) => (
-          <section id={`tutorial-${s.id}`} class="card">
+          <section id={`${props.base}-${s.id}`} class="card">
             <h2>{s.title}</h2>
+            <Show when={s.flow}>
+              {(flow) => (
+                <div class="flow">
+                  <For each={flow()}>
+                    {(box, i) => (
+                      <>
+                        <Show when={i() > 0}>
+                          <span class="flow-arrow">⇄</span>
+                        </Show>
+                        <div class="flow-box">
+                          <strong>{box.title}</strong>
+                          <span>{box.text}</span>
+                        </div>
+                      </>
+                    )}
+                  </For>
+                </div>
+              )}
+            </Show>
+            <Show when={s.intro}>{(intro) => <For each={intro()}>{(p) => <p>{p}</p>}</For>}</Show>
             <Show when={s.steps}>
               {(steps) => (
                 <ol class="steps">
@@ -248,4 +336,8 @@ export function Tutorial() {
       </For>
     </article>
   );
+}
+
+export function Tutorial() {
+  return <Guide doc={lang() === "ja" ? JA : EN} base="tutorial" />;
 }
