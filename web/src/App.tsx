@@ -540,13 +540,31 @@ function ServersTab(props: {
   );
 }
 
-function ConsoleTab(props: { current: Runner | undefined }) {
+function ConsoleTab(props: { runners: Runner[]; current: Runner | undefined; onSelect: (id: string) => void }) {
   return (
     <div class="console-tab">
       <Show when={props.current} fallback={<p class="hint">{t("play.noServers")}</p>}>
         {(r) => (
           <>
             <div class="console-side">
+              {/* the servers: the one chosen is the console shown, and the one typed to */}
+              <h3 class="pixel">{t("console.servers")}</h3>
+              <div class="console-servers" data-testid="console-servers">
+                <For each={props.runners}>
+                  {(x) => (
+                    <button
+                      class={["console-server", { selected: x === r() }]}
+                      onClick={() => props.onSelect(x.config.id)}
+                    >
+                      <Icon kind={x.config.kind} size={20} />
+                      <span>
+                        <strong>{x.config.label}</strong>
+                        <small class={`phase-text ${x.phase[0]()}`}>{phaseText(x.phase[0]())}</small>
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
               <h3 class="pixel">{t("console.players")}</h3>
               <Show when={r().status[0]()} fallback={<p class="hint">{t("console.stopped")}</p>}>
                 {(s) => (
@@ -736,7 +754,7 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
               />
             </Show>
             <Show when={tab() === "console"}>
-              <ConsoleTab current={current()} />
+              <ConsoleTab runners={runners()} current={current()} onSelect={setSelected} />
             </Show>
           </div>
         </Show>

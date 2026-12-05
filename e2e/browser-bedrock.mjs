@@ -1,8 +1,9 @@
 // Bedrock servers made in the web app, in Chromium (headless): the edge (with its Bedrock port) and the dev server on
 // this computer. The page creates two Bedrock (BDS) servers, which run in the tab at once, each holding its own name at
-// the edge; a Bedrock bot (bedrock-protocol, offline: the page's online mode is turned off) joins each at its address
-// through the edge, and the page counts it; a command typed in the page's console reaches the server; the edge
-// restarts, and the page comes back to it by itself; the page stops the servers, and the edge answers "offline".
+// the edge; a RakNet Bedrock bot (bedrock-protocol) reaches each through the edge and its tab, and is told the server
+// takes Bedrock 26.60 and later only (BDS speaks NetherNet: a NetherNet join needs a real client's identity); a command
+// typed in the page's console, the server chosen there, reaches that server only; the edge restarts, and the page
+// comes back to it by itself; the page stops the servers, and the edge answers "offline".
 // Prints `RESULT {...}`.
 //
 //   npm install --prefix e2e/out/bedrock-bot bedrock-protocol@3.61.0     (once)
@@ -115,15 +116,18 @@ try {
     }
     say(`${label}: joined through the edge ${JSON.stringify(join)}; the page said "${servers[label].pagePlayers}"`);
   }
-  // a command typed in the page's console (B is shown)
+  // a command typed in the page's console, B chosen there (A was shown last)
+  await ui.select("Bedrock A");
   const before = (await ui.said("Bedrock B")).length;
-  await ui.type("list");
+  const beforeA = (await ui.said("Bedrock A")).length;
+  await ui.type("list", "Bedrock B");
   for (const until = at() + 30; !/There are \d+/.test((await ui.said("Bedrock B")).slice(before)); ) {
     if (at() > until) break;
     await sleep(1000);
   }
   result.typed = ((await ui.said("Bedrock B")).slice(before).match(/There are [^\n]*/) ?? ["(no answer)"])[0];
-  say(`typed "list" in the page's console: ${result.typed}`);
+  result.typedReachedA = /There are \d+/.test((await ui.said("Bedrock A")).slice(beforeA));
+  say(`typed "list" in the page's console, B chosen there: ${result.typed}; A answered too: ${result.typedReachedA}`);
   // the edge restarts: the page comes back to it and holds its names again, with nothing done in it
   edge.kill();
   await sleep(1000);
@@ -133,7 +137,8 @@ try {
   for (let tries = 1; ; tries++) {
     const { client: again, ...r } = await bot(servers["Bedrock A"].address, 120_000);
     rejoin = { ...r, tries };
-    if (r.outcome === "spawned" || at() - back > 180) break;
+    // (reaching the tab again is the point: BDS speaks NetherNet, so the bot's RakNet is refused there, by the tab)
+    if (r.outcome === "spawned" || /26\.60/.test(r.message ?? "") || at() - back > 180) break;
     await sleep(2000);
   }
   result.afterEdgeRestart = { ...rejoin, sinceRestart: +(at() - back).toFixed(1) };

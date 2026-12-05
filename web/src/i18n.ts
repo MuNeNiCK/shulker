@@ -84,6 +84,7 @@ const en = {
   "value.adventure": "Adventure",
   "value.spectator": "Spectator",
   // the console tab
+  "console.servers": "Servers",
   "console.players": "Players",
   "console.none": "Nobody is playing.",
   "console.stopped": "The server is not running.",
@@ -178,6 +179,7 @@ const ja: Record<Key, string> = {
   "value.creative": "クリエイティブ",
   "value.adventure": "アドベンチャー",
   "value.spectator": "スペクテイター",
+  "console.servers": "サーバー",
   "console.players": "プレイヤー",
   "console.none": "誰も遊んでいません。",
   "console.stopped": "サーバーは動いていません。",
