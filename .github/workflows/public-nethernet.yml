@@ -1,0 +1,25 @@
+# Bedrock's NetherNet through the public edge, from a machine on the internet (a GitHub runner, outside the edge's
+# own network): e2e/nethernet.mjs's relay test with PUBLIC=1 — HTTPS signaling to <name>.shulker.munenick.me:19132,
+# WebRTC media to the edge's UDP 19133, the tab's side of the tunnel over wss://edge.shulker.munenick.me. By hand.
+name: public-nethernet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --filter ./e2e --filter ./web
+      - run: npm install --prefix e2e/out/bedrock-bot --no-audit --no-fund --ignore-scripts bedrock-protocol@3.61.0
+      - name: the relay through the public edge
+        run: PUBLIC=1 node e2e/nethernet.mjs relay | tee result.txt; grep -q '"channel":"open"' result.txt
