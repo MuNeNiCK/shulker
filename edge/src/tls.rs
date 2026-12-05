@@ -1,8 +1,10 @@
-//! The edge's own TLS for its WebSockets: one certificate for its name (`edge.<domain>`), from Let's Encrypt by the
-//! HTTP-01 challenge (the edge answers it itself on its plain HTTP port, which takes port 80 at its address: the
-//! servers' wildcard record names the edge too), kept in the data directory, renewed 30 days before it ends and put in
-//! place without a restart. Until there is one, the TLS port refuses handshakes, and it is asked for again every 5
-//! minutes.
+//! The edge's own certificates, from Let's Encrypt, kept in the data directory, renewed 30 days before they end and put
+//! in place without a restart. Until there is one, its TLS port refuses handshakes, and it is asked for again every 5
+//! minutes. Two:
+//! - for its WebSockets, its own name (`edge.<domain>`), by HTTP-01: the edge answers on its plain HTTP port, which
+//!   takes port 80 at its address (the servers' wildcard record names the edge too);
+//! - for Bedrock's signaling, the servers' names (`*.<domain>`), by DNS-01, which a wildcard needs: the zone's DNS
+//!   hands `_acme-challenge.<domain>` to the edge (an NS record), and the edge answers it itself (`acme_dns`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -25,16 +27,26 @@ const LOOK: Duration = Duration::from_secs(300);
 
 /// The HTTP-01 challenges being answered: token -> key authorization.
 pub type Challenges = Arc<Mutex<HashMap<String, String>>>;
+/// The DNS-01 challenges being answered: the TXT records of `_acme-challenge.<domain>`.
+pub type DnsChallenges = Arc<Mutex<Vec<String>>>;
+
+/// How the edge proves it holds the name.
+#[derive(Clone)]
+pub enum Proof {
+    Http(Challenges),
+    Dns(DnsChallenges),
+}
 
 pub struct Acme {
-    /// the name the certificate is for
+    /// the name the certificate is for (`*.` and a domain, for a wildcard)
     pub name: String,
     /// where the certificate, its key and the ACME account are kept
     pub dir: PathBuf,
     /// the ACME directory (Let's Encrypt's)
     pub directory: String,
-    /// what the plain HTTP side answers at /.well-known/acme-challenge/<token>
-    pub challenges: Challenges,
+    /// how the name is proved: what the plain HTTP side answers at /.well-known/acme-challenge/<token>, or what the
+    /// edge's DNS answers for `_acme-challenge`
+    pub proof: Proof,
 }
 /// The certificate in use, swapped when renewed.
 #[derive(Debug)]
@@ -63,9 +75,11 @@ fn certified(chain_pem: &str, key_pem: &str) -> Result<(CertifiedKey, u64), Stri
 
 impl Acme {
     fn files(&self) -> (PathBuf, PathBuf, PathBuf) {
+        // (a wildcard's files are named "_." and the domain)
+        let file = self.name.replace('*', "_");
         (
-            self.dir.join(format!("{}.crt", self.name)),
-            self.dir.join(format!("{}.key", self.name)),
+            self.dir.join(format!("{file}.crt")),
+            self.dir.join(format!("{file}.key")),
             self.dir.join("acme-account.json"),
         )
     }
@@ -152,32 +166,52 @@ impl Acme {
             .await
             .map_err(|e| format!("the order: {e}"))?;
         let mut tokens = Vec::new();
+        let mut records = Vec::new();
         let mut authorizations = order.authorizations();
         while let Some(result) = authorizations.next().await {
             let mut authz = result.map_err(|e| format!("the authorization: {e}"))?;
             if authz.status == AuthorizationStatus::Valid {
                 continue;
             }
-            let mut challenge = authz
-                .challenge(ChallengeType::Http01)
-                .ok_or("no HTTP-01 challenge offered")?;
-            let answer = challenge.key_authorization().as_str().to_owned();
-            self.challenges
-                .lock()
-                .unwrap()
-                .insert(challenge.token.clone(), answer);
-            tokens.push(challenge.token.clone());
-            challenge
-                .set_ready()
-                .await
-                .map_err(|e| format!("the challenge: {e}"))?;
+            match &self.proof {
+                Proof::Http(challenges) => {
+                    let mut challenge = authz
+                        .challenge(ChallengeType::Http01)
+                        .ok_or("no HTTP-01 challenge offered")?;
+                    let answer = challenge.key_authorization().as_str().to_owned();
+                    challenges
+                        .lock()
+                        .unwrap()
+                        .insert(challenge.token.clone(), answer);
+                    tokens.push(challenge.token.clone());
+                    challenge
+                        .set_ready()
+                        .await
+                        .map_err(|e| format!("the challenge: {e}"))?;
+                }
+                Proof::Dns(txt) => {
+                    let mut challenge = authz
+                        .challenge(ChallengeType::Dns01)
+                        .ok_or("no DNS-01 challenge offered")?;
+                    let value = challenge.key_authorization().dns_value();
+                    txt.lock().unwrap().push(value.clone());
+                    records.push(value);
+                    challenge
+                        .set_ready()
+                        .await
+                        .map_err(|e| format!("the challenge: {e}"))?;
+                }
+            }
         }
         let ready = order.poll_ready(&RetryPolicy::default()).await;
-        {
-            let mut answers = self.challenges.lock().unwrap();
-            for t in &tokens {
-                answers.remove(t);
+        match &self.proof {
+            Proof::Http(challenges) => {
+                let mut answers = challenges.lock().unwrap();
+                for t in &tokens {
+                    answers.remove(t);
+                }
             }
+            Proof::Dns(txt) => txt.lock().unwrap().retain(|v| !records.contains(v)),
         }
         match ready {
             Ok(OrderStatus::Ready) => {}

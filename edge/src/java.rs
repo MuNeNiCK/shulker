@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
-use crate::frame::KIND_JAVA;
+use crate::frame::{CLOSE_END, KIND_JAVA};
 use crate::limits::Limits;
 use crate::registry::{Lookup, Registry, valid};
 
@@ -246,7 +246,7 @@ async fn player(
                 () = up => {}
                 () = down => {}
             }
-            to_tab.close(0).await;
+            to_tab.close(CLOSE_END).await;
             Ok(())
         }
         Lookup::Offline => answer(tcp, packets, &handshake, OFFLINE).await,

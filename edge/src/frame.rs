@@ -23,6 +23,16 @@ pub const CLAIM_CONTEXT: &[u8] = b"shulker-claim:";
 /// What a stream carries.
 pub const KIND_JAVA: u8 = 1;
 pub const KIND_BEDROCK: u8 = 2;
+/// Bedrock's NetherNet signaling: an HTTP request's bytes to the guest's TCP 19132, its response's back
+pub const KIND_SIGNAL: u8 = 3;
+/// Bedrock's NetherNet media: the guest's UDP port (u16, big-endian), then datagrams, each its length then its bytes
+pub const KIND_WEBRTC: u8 = 4;
+
+/// A CLOSE's reason: the end.
+pub const CLOSE_END: u8 = 0;
+/// A CLOSE's reason, from the tab: its server does not take this kind of player (a RakNet player to a server of
+/// NetherNet only).
+pub const CLOSE_NOT_TAKEN: u8 = 2;
 
 /// A claim's answer for one name.
 pub const NAME_OK: u8 = 0;

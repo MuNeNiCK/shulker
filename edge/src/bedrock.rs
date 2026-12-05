@@ -17,7 +17,7 @@ use base64::Engine;
 use rust_raknet::{RaknetListener, RaknetSocket, Reliability};
 use tokio::time::timeout;
 
-use crate::frame::KIND_BEDROCK;
+use crate::frame::{CLOSE_END, CLOSE_NOT_TAKEN, KIND_BEDROCK};
 use crate::java::{OFFLINE, UNKNOWN, name_of};
 use crate::limits::Limits;
 use crate::registry::{Lookup, Registry};
@@ -222,7 +222,7 @@ pub struct Advert {
 /// Serve Bedrock Edition players on `at` (UDP), the server list showing `advert`.
 pub async fn serve(
     at: SocketAddr,
-    advert: Advert,
+    advert: Arc<Advert>,
     registry: Arc<Registry>,
     domain: Arc<str>,
     limits: Arc<Limits>,
@@ -374,13 +374,23 @@ async fn player(
             from_tab.written(data.len()).await;
         }
     };
-    tokio::select! {
-        () = up => {}
-        () = down => {}
+    let tab_ended = tokio::select! {
+        () = up => false,
+        () = down => true,
+    };
+    // (the tab said its server does not take RakNet players: the client is told why)
+    if tab_ended && from_tab.reason() == CLOSE_NOT_TAKEN {
+        let _ = send(socket, &disconnect(protocol, NOT_TAKEN)).await;
+        let _ = socket.flush().await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    to_tab.close(0).await;
+    to_tab.close(CLOSE_END).await;
     Ok(())
 }
+
+/// What a RakNet player is told by a server of NetherNet only.
+pub const NOT_TAKEN: &str =
+    "This server takes Bedrock Edition 26.60 and later only. Update Minecraft and join again.";
 
 #[cfg(test)]
 mod tests {

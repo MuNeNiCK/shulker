@@ -28,6 +28,8 @@ const NEW_PER_CLAIM: u8 = 8;
 struct StreamEnd {
     /// what the tab sends, to the player's task; None: the tab ended the stream
     to_player: mpsc::UnboundedSender<Option<Vec<u8>>>,
+    /// why the tab ended it
+    reason: Arc<std::sync::atomic::AtomicU8>,
     /// the bytes the edge may still send the tab on this stream
     credit: Arc<Semaphore>,
 }
@@ -53,6 +55,7 @@ pub struct FromTab {
     host: Arc<Host>,
     id: u32,
     from_tab: mpsc::UnboundedReceiver<Option<Vec<u8>>>,
+    reason: Arc<std::sync::atomic::AtomicU8>,
 }
 
 impl Host {
@@ -94,6 +97,7 @@ impl Host {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let credit = Arc::new(Semaphore::new(WINDOW as usize));
         let (to_player, from_tab) = mpsc::unbounded_channel();
+        let reason = Arc::new(std::sync::atomic::AtomicU8::new(0));
         {
             let mut streams = self.streams.lock().unwrap();
             if streams.len() >= STREAMS {
@@ -103,6 +107,7 @@ impl Host {
                 id,
                 StreamEnd {
                     to_player,
+                    reason: reason.clone(),
                     credit: credit.clone(),
                 },
             );
@@ -127,6 +132,7 @@ impl Host {
                 host: self.clone(),
                 id,
                 from_tab,
+                reason,
             },
         ))
     }
@@ -143,6 +149,14 @@ impl Host {
                 (bytes as usize).min(Semaphore::MAX_PERMITS - s.credit.available_permits()),
             );
         }
+    }
+
+    /// The tab ended the stream, saying why.
+    fn closed(&self, stream: u32, reason: u8) {
+        if let Some(s) = self.streams.lock().unwrap().get(&stream) {
+            s.reason.store(reason, Ordering::Relaxed);
+        }
+        self.end(stream);
     }
 
     /// The stream ended (by the tab, or the player's side): its tasks are told.
@@ -204,6 +218,11 @@ impl FromTab {
     /// What the tab sent next; None: the stream ended.
     pub async fn recv(&mut self) -> Option<Vec<u8>> {
         self.from_tab.recv().await.flatten()
+    }
+
+    /// Why the tab ended the stream (once `recv` said it ended): a CLOSE's reason.
+    pub fn reason(&self) -> u8 {
+        self.reason.load(Ordering::Relaxed)
     }
 
     /// `n` bytes the tab sent were written to the player: the tab may send as many again.
@@ -325,7 +344,7 @@ pub async fn connection<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
             }
             Some(Frame::Data { stream, data }) if key.is_some() => host.data(stream, data.to_vec()),
             Some(Frame::Credit { stream, bytes }) if key.is_some() => host.credit(stream, bytes),
-            Some(Frame::Close { stream, .. }) if key.is_some() => host.end(stream),
+            Some(Frame::Close { stream, reason }) if key.is_some() => host.closed(stream, reason),
             _ => {
                 let _ = out.send(fail("a frame out of place")).await;
                 break;

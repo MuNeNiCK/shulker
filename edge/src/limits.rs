@@ -88,6 +88,8 @@ pub struct Limits {
     pub java: Arc<Doors>,
     pub http: Arc<Doors>,
     pub bedrock: Arc<Doors>,
+    pub signaling: Arc<Doors>,
+    pub media: Arc<Doors>,
     pub total: Pace,
 }
 
@@ -97,6 +99,8 @@ impl Limits {
             java: Doors::new(&config),
             http: Doors::new(&config),
             bedrock: Doors::new(&config),
+            signaling: Doors::new(&config),
+            media: Doors::new(&config),
             total: Pace::new(config.total_bytes),
             config,
         })
