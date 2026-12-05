@@ -26,11 +26,28 @@ import {
 import { Tutorial } from "./Tutorial.tsx";
 import { GEYSER_KINDS, KINDS, kindLabel, versionsOf } from "./versions.ts";
 
-// The route: #/<section>/<tab>
-const route = () => location.hash.replace(/^#\/?/, "").split("/");
+// The route: /<section>/<tab> (the History API; the site serves the page at every path). A link of the old form,
+// #/<section>/<tab>, is taken as its path.
+if (location.hash.startsWith("#/")) history.replaceState(null, "", location.hash.slice(1) + location.search);
+const route = () => location.pathname.replace(/^\/+/, "").split("/");
 const [path, setPath] = createSignal(route());
-window.addEventListener("hashchange", () => setPath(route()));
-const go = (to: string) => (location.hash = `#/${to}`);
+window.addEventListener("popstate", () => setPath(route()));
+const go = (to: string) => {
+  history.pushState(null, "", `/${to}${location.search}`);
+  setPath(route());
+  // (a link to a part of the tutorial: shown once the page has it)
+  const part = /^tutorial\/(.+)$/.exec(to)?.[1];
+  if (part) setTimeout(() => document.getElementById(`tutorial-${part}`)?.scrollIntoView(), 0);
+};
+// (the page's own links move within it, without loading it again)
+document.addEventListener("click", (e) => {
+  const a = (e.target as Element | null)?.closest?.("a");
+  if (!a || a.target || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const url = new URL(a.href, location.href);
+  if (url.origin !== location.origin || url.pathname.startsWith("/image/")) return;
+  e.preventDefault();
+  go(url.pathname.replace(/^\/+/, ""));
+});
 
 /** The settings the page offers (server.properties' keys). */
 const SETTINGS: { key: string; kind: "bool" | "number" | string[] }[] = [
@@ -670,7 +687,7 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
   window.addEventListener("beforeunload", (e) => {
     if (runners().some((r) => !idle(r.phase[0]()))) e.preventDefault();
   });
-  // (a section's link to a part of the tutorial: #/tutorial/<part>)
+  // (a section's link to a part of the tutorial: /tutorial/<part>)
   const scrollTutorial = () => {
     const part = path()[1];
     if (section() === "tutorial" && part) document.getElementById(`tutorial-${part}`)?.scrollIntoView();
@@ -679,17 +696,17 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
   return (
     <div class="launcher">
       <nav class="rail">
-        <a class="logo" href="#/servers/play" title="Shulker">
+        <a class="logo" href="/servers/play" title="Shulker">
           <span innerHTML={LOGO} />
           <span class="pixel">Shulker</span>
         </a>
-        <a class={["rail-item", { on: section() === "servers" }]} href="#/servers/play">
+        <a class={["rail-item", { on: section() === "servers" }]} href="/servers/play">
           <Show when={current()} fallback={<span class="rail-icon">▣</span>}>
             {(r) => <Icon kind={r().config.kind} size={24} />}
           </Show>
           <span>{t("nav.servers")}</span>
         </a>
-        <a class={["rail-item", { on: section() === "tutorial" }]} href="#/tutorial">
+        <a class={["rail-item", { on: section() === "tutorial" }]} href="/tutorial">
           <span class="rail-icon" innerHTML={BOOK} />
           <span>{t("nav.tutorial")}</span>
         </a>
@@ -703,7 +720,7 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
             )}
           </For>
         </div>
-        <a class={["rail-item", { on: section() === "settings" }]} href="#/settings">
+        <a class={["rail-item", { on: section() === "settings" }]} href="/settings">
           <span class="rail-icon" innerHTML={GEAR} />
           <span>{t("nav.settings")}</span>
         </a>
@@ -713,13 +730,13 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
           <header class="topbar">
             <h1 class="pixel">Shulker</h1>
             <nav class="tabs">
-              <a class={{ on: tab() === "play" }} href="#/servers/play">
+              <a class={{ on: tab() === "play" }} href="/servers/play">
                 {t("tab.play")}
               </a>
-              <a class={{ on: tab() === "list" }} href="#/servers/list" data-testid="tab-servers">
+              <a class={{ on: tab() === "list" }} href="/servers/list" data-testid="tab-servers">
                 {t("tab.servers")}
               </a>
-              <a class={{ on: tab() === "console" }} href="#/servers/console">
+              <a class={{ on: tab() === "console" }} href="/servers/console">
                 {t("tab.console")}
               </a>
             </nav>

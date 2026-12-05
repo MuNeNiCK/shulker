@@ -8,7 +8,7 @@
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import tls from "node:tls";
-import { at, host, join, root, say, sleep, status } from "./lib.mjs";
+import { at, host, join, nav, root, say, sleep, status } from "./lib.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(
@@ -116,17 +116,16 @@ try {
   }
   mkdirSync(`${root}e2e/out/screens`, { recursive: true });
   await page.screenshot({ path: `${root}e2e/out/screens/public-play-running.png` });
-  // (only the hash changes: a new address would reload the page, and the tab's server with it)
-  const hash = (h) => page.evaluate((x) => (location.hash = x), h);
-  await hash("#/servers/list");
+  // (the page moves as its links do: loading it again would stop the tab's server)
+  await nav(page, "/servers/list");
   await sleep(1500);
   await page.screenshot({ path: `${root}e2e/out/screens/public-servers.png` });
   await page.locator(".lang-switch button", { hasText: "JA" }).click();
-  await hash("#/servers/console");
+  await nav(page, "/servers/console");
   await sleep(2500);
   await page.screenshot({ path: `${root}e2e/out/screens/public-console-ja.png` });
   await page.locator(".lang-switch button", { hasText: "EN" }).click();
-  await hash("#/servers/play");
+  await nav(page, "/servers/play");
   await sleep(1500);
   result.join = await joining;
   say(`joined at ${address}: ${JSON.stringify(result.join)}`);

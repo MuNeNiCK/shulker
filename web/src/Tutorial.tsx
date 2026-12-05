@@ -215,7 +215,7 @@ export function Tutorial() {
       <h1>{doc().title}</h1>
       <p class="lead">{doc().lead}</p>
       <nav class="toc">
-        <For each={doc().sections}>{(s) => <a href={`#/tutorial/${s.id}`}>{s.title}</a>}</For>
+        <For each={doc().sections}>{(s) => <a href={`/tutorial/${s.id}`}>{s.title}</a>}</For>
       </nav>
       <For each={doc().sections}>
         {(s) => (

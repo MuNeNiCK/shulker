@@ -182,6 +182,13 @@ export function status({ host, port, address, protocolVersion = 775 }) {
   });
 }
 
+/** Move the page to `path` as its own links do (without loading it again: its servers keep running). */
+export const nav = (page, path) =>
+  page.evaluate((p) => {
+    history.pushState(null, "", p + location.search);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
+
 /** The web app, driven as a host drives it (in English): `url` the site. */
 export function host(page, url) {
   const phase = () => page.getByTestId("phase").innerText();
@@ -190,8 +197,8 @@ export function host(page, url) {
     /** Make a server of `kind` and `version` (online mode off: the bot has no account), called `label` if given; it
      *  starts at once. Only the page's hash changes after the first time: its servers keep running. */
     async create(kind, version, label) {
-      if (!page.url().startsWith(url)) await page.goto(`${url}?lang=en#/servers/list`);
-      else await page.evaluate(() => (location.hash = "#/servers/list"));
+      if (!page.url().startsWith(url)) await page.goto(`${url}servers/list?lang=en`);
+      else await nav(page, "/servers/list");
       await page.getByTestId("new-server").click();
       if (label) await page.locator('dialog input[name="label"]').fill(label);
       await page.getByTestId("create-kind").selectOption(kind);
@@ -218,14 +225,14 @@ export function host(page, url) {
     address: async () => (await page.getByTestId("address").innerText()).trim(),
     /** Show the server called `label` on the play tab. */
     async select(label) {
-      await page.evaluate(() => (location.hash = "#/servers/play"));
+      await nav(page, "/servers/play");
       await page.locator(".chooser-button").click();
       await page.locator(".chooser-list button", { hasText: label }).click();
     },
     /** Type `line` on a server's console, as a person does: the console tab, the server chosen there (`label`, or
      *  the one shown), its terminal, then Enter. */
     async type(line, label) {
-      await page.evaluate(() => (location.hash = "#/servers/console"));
+      await nav(page, "/servers/console");
       if (label) {
         await page.locator(".console-tab .chooser-button").click();
         await page.locator(".console-tab .chooser-list button", { hasText: label }).click();
@@ -233,7 +240,7 @@ export function host(page, url) {
       await page.locator(".console .xterm").click();
       await page.keyboard.type(line);
       await page.keyboard.press("Enter");
-      await page.evaluate(() => (location.hash = "#/servers/play"));
+      await nav(page, "/servers/play");
     },
     /** Start the shown server again (it is stopped). */
     start: () => page.getByTestId("play-button").click(),
@@ -253,7 +260,7 @@ export function host(page, url) {
     },
     async remove() {
       page.once("dialog", (d) => d.accept());
-      await page.evaluate(() => (location.hash = "#/servers/list"));
+      await nav(page, "/servers/list");
       await page.getByTestId("delete-server").first().click();
       await sleep(1000);
     },
