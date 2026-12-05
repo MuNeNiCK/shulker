@@ -56,21 +56,32 @@ modern_paper() {
     *) true ;;
   esac
 }
+geyser=${SHULKER_INSTALLED_GEYSER:-false}
+geyser_config=plugins/Geyser-Spigot/config.yml
 case "$KIND" in
   paper | folia | purpur)
     if modern_paper && [ -f config/paper-global.yml ]; then
-      if [ "${SHULKER_PROXY_PROTOCOL:-false}" = true ]; then
+      # (Geyser joins the server as its Bedrock players' proxy: it must send the header too, which its own
+      # configuration, written at its first start, says)
+      if [ "${SHULKER_PROXY_PROTOCOL:-false}" = true ] && { ! $geyser || [ -f "$geyser_config" ]; }; then
         sed -i 's/^  proxy-protocol: false$/  proxy-protocol: true/' config/paper-global.yml
       else
         sed -i 's/^  proxy-protocol: true$/  proxy-protocol: false/' config/paper-global.yml
       fi
       grep -q '^  proxy-protocol: true$' config/paper-global.yml && echo on >/run/shulker/proxy-protocol
+      if $geyser && [ -f "$geyser_config" ]; then
+        if [ -f /run/shulker/proxy-protocol ]; then
+          sed -i 's/^  use-proxy-protocol: false$/  use-proxy-protocol: true/' "$geyser_config"
+        else
+          sed -i 's/^  use-proxy-protocol: true$/  use-proxy-protocol: false/' "$geyser_config"
+        fi
+      fi
     fi
     ;;
 esac
 
-# Bedrock players come through Shulker's relay (the page carries their batches to it)
-case "$KIND" in bedrock) systemctl start --no-block shulker-bedrock-relay.service ;; esac
+# Bedrock players come through Shulker's relay (the page carries their batches to it), to the server's RakNet
+if [ "$KIND" = bedrock ] || $geyser; then systemctl start --no-block shulker-bedrock-relay.service; fi
 
 if [ -n "$SHULKER_NATIVE" ]; then
   cmd=(env LD_LIBRARY_PATH="$SRV" "$SHULKER_NATIVE")
@@ -89,6 +100,10 @@ else
     case "$KIND" in forge | neoforge) aot=off ;; *) aot=on ;; esac
   fi
   if [ "$aot" = on ]; then
+    # (the classes it cannot keep are said one a line on the console when it writes the cache or the archive: only
+    # its errors)
+    flags+=(-Xlog:cds*=error)
+    [ "$SHULKER_JAVA_MAJOR" -ge 25 ] && flags+=(-Xlog:aot*=error)
     if [ "$SHULKER_JAVA_MAJOR" -ge 25 ]; then
       if [ -s "$STATE/jvm.aot" ]; then flags+=(-XX:AOTCache="$STATE/jvm.aot"); else flags+=(-XX:AOTCacheOutput="$STATE/jvm.aot"); fi
     elif [ "$SHULKER_JAVA_MAJOR" -ge 19 ]; then
@@ -97,6 +112,12 @@ else
       if [ -s "$STATE/jvm.jsa" ]; then flags+=(-XX:SharedArchiveFile="$STATE/jvm.jsa"); else flags+=(-XX:ArchiveClassesAtExit="$STATE/jvm.jsa"); fi
     fi
   fi
+  # Geyser: RakNet on the Bedrock port (the relay's way in; its default is NetherNet alone), NetherNet beside it,
+  # its own signaling, no STUN (the machine has no way out but the edge's). Every Bedrock player comes from the relay's
+  # one address: no RakNet cookie (the relay's RakNet has none; spoofed addresses are the edge's to keep out) and no
+  # limits by address (the edge's limits are by the players' own)
+  $geyser && flags+=(-DgeyserTransport=both -DgeyserWebrtcPort=19135 -DgeyserSignalingMode=builtin
+    -DgeyserStunDiscovery=false -DGeyser.RakSendCookie=false -DGeyser.RakRateLimitingDisabled=true)
   # shellcheck disable=SC2206
   flags+=(${SHULKER_JVM_ARGS:-})
   if [ -n "$SHULKER_ARGS_FILE" ]; then

@@ -5,6 +5,7 @@
 #   SHULKER_VERSION  the Minecraft version ("latest" for the newest)
 #   SHULKER_BUILD    the build or loader version (Paper's build, Fabric's loader, Forge's version...), or "latest"
 #   SHULKER_JAVA     auto | 8 | 17 | 21 | 25
+#   SHULKER_GEYSER   true: Geyser and Floodgate too, so Bedrock Edition players join (Paper, Purpur)
 #
 # What it installed, and how to start it, goes to /srv/shulker/.shulker/launch.env (shulker-run reads it). The world
 # and the configuration stay when the software is changed: only the software's own files are replaced.
@@ -23,6 +24,8 @@ KIND=${SHULKER_KIND:-paper}
 VERSION=${SHULKER_VERSION:-latest}
 BUILD=${SHULKER_BUILD:-latest}
 JAVA_WANT=${SHULKER_JAVA:-auto}
+GEYSER=false
+case "$KIND" in paper | purpur) [ "${SHULKER_GEYSER:-false}" = true ] && GEYSER=true ;; esac
 
 say() { printf '\033[36m[shulker]\033[0m %s\n' "$*"; }
 die() { printf '\033[31m[shulker] %s\033[0m\n' "$*" >&2; exit 1; }
@@ -78,6 +81,7 @@ ARGS_FILE="" JAR="" NATIVE="" STOP=stop
 mkdir -p "$SRV" "$STATE"
 cd "$SRV"
 WANT="$KIND $VERSION $BUILD"
+$GEYSER && WANT="$WANT geyser"
 if [ -f "$STATE/installed" ] && [ "$(cat "$STATE/installed")" = "$WANT" ] && [ -f "$STATE/launch.env" ]; then
   exit 0
 fi
@@ -201,6 +205,23 @@ case "$KIND" in
   *) die "unknown server kind: $KIND" ;;
 esac
 
+# Geyser and Floodgate (GeyserMC's newest builds, checked against their checksums): Bedrock players on Paper. Geyser
+# speaks the newest Java Edition version: ViaVersion lets an older server understand it.
+GEYSER_DL=https://download.geysermc.org/v2/projects
+mkdir -p plugins
+rm -f plugins/Geyser-Spigot.jar plugins/floodgate-spigot.jar plugins/ViaVersion.jar
+if $GEYSER; then
+  for project in geyser floodgate; do
+    build=$(get -L "$GEYSER_DL/$project/versions/latest/builds/latest") || die "$project: no build"
+    name=$(jq -r .downloads.spigot.name <<<"$build")
+    fetch "$GEYSER_DL/$project/versions/$(jq -r .version <<<"$build")/builds/$(jq -r .build <<<"$build")/downloads/spigot" \
+      "plugins/$name" sha256 "$(jq -r .downloads.spigot.sha256 <<<"$build")"
+  done
+  vv=$(get 'https://api.modrinth.com/v2/project/viaversion/version?loaders=%5B%22paper%22%5D' |
+    jq -c '[.[] | select(.version_type == "release")][0].files[0]') || die "ViaVersion: no release"
+  fetch "$(jq -r .url <<<"$vv")" plugins/ViaVersion.jar sha512 "$(jq -r .hashes.sha512 <<<"$vv")"
+fi
+
 if [ "$JAVA_WANT" != auto ] && [ "$JAVA" != 0 ]; then JAVA=$JAVA_WANT; fi
 cat >"$STATE/launch.env" <<EOF
 SHULKER_INSTALLED_KIND=$KIND
@@ -211,6 +232,7 @@ SHULKER_JAR=$JAR
 SHULKER_ARGS_FILE=$ARGS_FILE
 SHULKER_NATIVE=$NATIVE
 SHULKER_STOP=$STOP
+SHULKER_INSTALLED_GEYSER=$GEYSER
 EOF
 echo "$WANT" >"$STATE/installed"
 say "installed $KIND $VERSION ($BUILD), Java ${JAVA/#0/none}"
