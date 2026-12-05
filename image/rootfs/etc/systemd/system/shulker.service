@@ -20,5 +20,4 @@ StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/hvc0
 
-[Install]
-WantedBy=multi-user.target
+# (not started with the machine: the page starts it, once it has written the settings)

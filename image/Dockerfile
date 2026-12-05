@@ -60,8 +60,9 @@ COPY <<EOF /etc/fstab
 /dev/vda1 / ext4 defaults,noatime 0 0
 EOF
 # The machine's console is the server's (shulker.service): no login prompt on it. Nothing else runs at boot but the
-# network, the guest agent (started when its port appears) and the server.
-RUN systemctl enable systemd-networkd systemd-resolved shulker \
+# network and the guest agent (started when its port appears): the page starts the server (systemctl start shulker),
+# after writing its settings, or keeps the machine without it (to see and change the server's files).
+RUN systemctl enable systemd-networkd systemd-resolved \
  && systemctl mask serial-getty@hvc0.service getty@tty1.service \
  && systemctl disable apt-daily.timer apt-daily-upgrade.timer
 
