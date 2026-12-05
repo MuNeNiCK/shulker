@@ -265,7 +265,12 @@ function initial(): Lang {
   if (asked === "en" || asked === "ja") return asked;
   const kept = localStorage.getItem(KEPT);
   if (kept === "en" || kept === "ja") return kept;
-  return navigator.languages.some((l) => l.toLowerCase().startsWith("ja")) ? "ja" : "en";
+  // (the browser's languages in the order its user put them: the first the page has; none, English)
+  for (const l of navigator.languages ?? [navigator.language]) {
+    const base = l.toLowerCase().split("-")[0];
+    if (base === "en" || base === "ja") return base;
+  }
+  return "en";
 }
 
 const [lang, setLangSignal] = createSignal<Lang>(initial());
