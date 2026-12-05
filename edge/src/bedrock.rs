@@ -212,10 +212,17 @@ fn frame(batch: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Serve Bedrock Edition players on `at` (UDP), the server list showing `motd`.
+/// What the server list shows for the edge (one for all the servers: a client's ping names none).
+pub struct Advert {
+    pub name: String,
+    pub protocol: u32,
+    pub version: String,
+}
+
+/// Serve Bedrock Edition players on `at` (UDP), the server list showing `advert`.
 pub async fn serve(
     at: SocketAddr,
-    motd: String,
+    advert: Advert,
     registry: Arc<Registry>,
     domain: Arc<str>,
     limits: Arc<Limits>,
@@ -227,7 +234,10 @@ pub async fn serve(
     // MCPE;name;protocol;version;players;max;server id;second line;game mode;1;port v4;port v6;
     let guid = listener.get_guid();
     let pong = format!(
-        "MCPE;{motd};0;;0;0;{guid};Shulker;Survival;1;{};{};",
+        "MCPE;{};{};{};0;1000;{guid};Shulker;Survival;1;{};{};",
+        advert.name,
+        advert.protocol,
+        advert.version,
         at.port(),
         at.port()
     );

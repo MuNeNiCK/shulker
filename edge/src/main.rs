@@ -36,6 +36,7 @@ const USAGE: &str = "shulker-edge [--http ADDRESS:PORT] [--java ADDRESS:PORT] [-
                   MiB a second a tab's players (16), a page's servers' way out (8), the edge in all (0: none)
   --java          Java Edition players                                                     (0.0.0.0:25565)
   --bedrock       Bedrock Edition players (UDP)                                            (0.0.0.0:19132)
+  --bedrock-version, --bedrock-protocol   what Bedrock's server list shows               (1.26.66, 2225)
   --domain        the servers' addresses are <name>.DOMAIN                                 (shulker.munenick.me)
   --names         where the names are kept                                                 (names.json)
   --allow-origin  a page origin the WebSockets serve (repeatable; none: every page)
@@ -46,6 +47,12 @@ async fn main() -> ExitCode {
     let mut http_at: SocketAddr = "127.0.0.1:8787".parse().unwrap();
     let mut java_at: SocketAddr = "0.0.0.0:25565".parse().unwrap();
     let mut bedrock_at: SocketAddr = "0.0.0.0:19132".parse().unwrap();
+    // (what Bedrock's server list shows for the edge: the version its servers are, as they come)
+    let mut advert = bedrock::Advert {
+        name: "Shulker".into(),
+        protocol: 2225,
+        version: "1.26.66".into(),
+    };
     let mut domain = "shulker.munenick.me".to_owned();
     let mut names = PathBuf::from("names.json");
     let mut origins: Vec<String> = Vec::new();
@@ -63,6 +70,11 @@ async fn main() -> ExitCode {
             "--http" => value().parse().map(|v| http_at = v).is_ok(),
             "--java" => value().parse().map(|v| java_at = v).is_ok(),
             "--bedrock" => value().parse().map(|v| bedrock_at = v).is_ok(),
+            "--bedrock-version" => {
+                advert.version = value();
+                true
+            }
+            "--bedrock-protocol" => value().parse().map(|v| advert.protocol = v).is_ok(),
             "--domain" => {
                 domain = value().trim_matches('.').to_ascii_lowercase();
                 !domain.is_empty()
@@ -209,7 +221,7 @@ async fn main() -> ExitCode {
         r = http::serve(http_listener, None, state) => r,
         r = tls_side => r,
         r = java::serve(java_listener, registry.clone(), domain.clone(), limits.clone(), verbose) => r,
-        r = bedrock::serve(bedrock_at, "Shulker".into(), registry, domain, limits, verbose) => r,
+        r = bedrock::serve(bedrock_at, advert, registry, domain, limits, verbose) => r,
         _ = tokio::signal::ctrl_c() => Ok(()),
     };
     match result {
