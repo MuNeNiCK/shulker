@@ -12,3 +12,6 @@ export const IMAGE: string =
 export const CPUS = 4;
 export const MEMORY_MIB = 4096;
 export const HEAP_MIB = 2048;
+
+/** Where problems are reported. */
+export const ISSUES = "https://github.com/MuNeNiCK/shulker/issues/new/choose";

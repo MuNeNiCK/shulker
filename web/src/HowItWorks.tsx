@@ -70,6 +70,7 @@ const EN: Doc = {
       title: "Open source",
       text: [
         "Shulker's web app, edge and machine image are open source (MIT or Apache-2.0): github.com/MuNeNiCK/shulker.",
+        "Shulker is being tested. Problems and ideas are welcome as GitHub issues: github.com/MuNeNiCK/shulker/issues.",
       ],
     },
   ],
@@ -141,6 +142,7 @@ const JA: Doc = {
       title: "ソースコード",
       text: [
         "Shulker の Web アプリ、edge、マシンのイメージは、オープンソースです（MIT または Apache-2.0）：github.com/MuNeNiCK/shulker",
+        "Shulker は試験中です。不具合や要望は、GitHub の Issue で教えてください：github.com/MuNeNiCK/shulker/issues",
       ],
     },
   ],

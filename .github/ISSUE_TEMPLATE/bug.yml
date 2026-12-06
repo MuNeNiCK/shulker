@@ -1,0 +1,31 @@
+name: 不具合 / Bug
+description: 想定どおりに動かなかったこと / Something that did not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きたか / What happened
+      description: 何をして、何が起きて、どうなるはずだったか / What you did, what happened, and what you expected
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: サーバーの種類とバージョン / Server software and version
+      placeholder: Paper 26.3, Bedrock (BDS) latest, Fabric 1.21.1 …
+  - type: input
+    id: browser
+    attributes:
+      label: ブラウザと OS / Browser and OS
+      placeholder: Chrome 140 / Windows 11
+  - type: input
+    id: client
+    attributes:
+      label: プレイヤーの Minecraft（参加の不具合なら） / The player's Minecraft (for joining problems)
+      placeholder: Java Edition 26.3, Bedrock 26.60 (iPhone) …
+  - type: textarea
+    id: console
+    attributes:
+      label: 「コンソール」タブの最後のほうの行 / The last lines of the Console tab
+      render: text

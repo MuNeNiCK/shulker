@@ -984,3 +984,23 @@ img.block {
   font-size: 12px;
   line-height: 1.5;
 }
+
+/* the notice that Shulker is being tested */
+.notice {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 28px;
+  background: #2e2a1c;
+  border-bottom: 1px solid #4a4128;
+  color: #d9cf9f;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.notice a {
+  color: #ffe08a;
+  white-space: nowrap;
+}

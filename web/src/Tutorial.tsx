@@ -36,6 +36,7 @@ const EN: Doc = {
       text: [
         "Use Chrome or Edge on a computer. The server runs on this computer: while it runs, it uses about 4–5 GB of memory (a Bedrock server about 2 GB) and 4 processor threads, and servers running at once add up. Close what you do not need.",
         "The server runs only while its tab is open. Keep the tab open (it may be in the background) while people play.",
+        "Shulker is being tested: servers run slowly, and things may not work as expected.",
       ],
     },
     {
@@ -143,6 +144,10 @@ const EN: Doc = {
           "Open the Console tab and read the last lines. Most often the mod is for another Minecraft version or another kind of server, or it needs another mod. Remove it in the Files tab (start the machine first) and try again.",
         ],
         [
+          "Something does not work as it should",
+          "Shulker is being tested. Please report it in a GitHub issue (github.com/MuNeNiCK/shulker/issues): what you did, what happened, the server's software and version, your browser, and the last lines of the Console tab.",
+        ],
+        [
           "Players of the other edition cannot join",
           "A Bedrock (BDS) server takes Bedrock Edition players only. A Paper or Purpur server takes Java Edition players, and Bedrock Edition players too when its settings say so (Geyser): then both join at the same address.",
         ],
@@ -161,6 +166,7 @@ const JA: typeof EN = {
       text: [
         "パソコンの Chrome か Edge を使ってください。サーバーはこのパソコンで動きます。動いている間、サーバー 1 台につきメモリを約 4〜5 GB（Bedrock のサーバーは約 2 GB）、プロセッサーのスレッドを 4 つ使い、同時に動かすとその分増えます。使わないものは閉じておいてください。",
         "サーバーは、そのタブを開いている間だけ動きます。遊んでいる間はタブを開いたままにしてください（裏に回っていても大丈夫です）。",
+        "Shulker は試験中です。サーバーの動作は重く、想定どおりに動かないことがあります。",
       ],
     },
     {
@@ -266,6 +272,10 @@ const JA: typeof EN = {
         [
           "Mod を入れたらサーバーが起動しない",
           "「コンソール」タブで最後のほうの行を読んでください。多いのは、Mod が別の Minecraft のバージョン用か別の種類のサーバー用、または、ほかの Mod が必要なときです。「ファイル」タブで（先にマシンを起動して）その Mod を消してから、もう一度試してください。",
+        ],
+        [
+          "想定どおりに動かない、バグを見つけた",
+          "Shulker は試験中です。GitHub の Issue（github.com/MuNeNiCK/shulker/issues）で教えてください。何をしたか、何が起きたか、サーバーの種類とバージョン、ブラウザ、「コンソール」タブの最後のほうの行があると助かります。",
         ],
         [
           "別のエディションの人が入れない",

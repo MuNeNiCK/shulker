@@ -5,6 +5,9 @@ Minecraft servers in a browser tab: <https://shulker.munenick.me>. A server runs
 their usual client at an address like `k3x9q2.shulker.munenick.me`, through one relay (the edge). Nothing to install
 for the host or the players, no port forwarding.
 
+> **Being tested.** Servers run slowly in the browser, and things may not work as expected. If something goes wrong,
+> please [open an issue](https://github.com/MuNeNiCK/shulker/issues/new/choose).
+
 - Java Edition servers: Vanilla, Paper, Folia, Purpur, Fabric, Quilt, Forge, NeoForge (Java 8, 17, 21 and 25)
 - Bedrock Edition servers (BDS), at the same kind of address (port 19132); Paper and Purpur servers can take Bedrock
   players too (Geyser, Floodgate)

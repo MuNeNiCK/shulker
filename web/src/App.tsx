@@ -8,7 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 
 import { BOOK, GEAR, LOGO, TORCH, blockIcon, drawLandscape } from "./art.ts";
-import { IMAGE } from "./config.ts";
+import { IMAGE, ISSUES } from "./config.ts";
 import { Edge } from "./edge.ts";
 import { LANGS, lang, setLang, t } from "./i18n.ts";
 import { type Phase, Runner, type ServerFile } from "./runner.ts";
@@ -1058,6 +1058,13 @@ export function App(props: { edge: Edge; initial: ServerConfig[] }) {
         </a>
       </nav>
       <main class="main">
+        {/* (Shulker is being tested: said on every page, quietly) */}
+        <div class="notice" role="note" data-testid="notice">
+          <span>{t("notice.testing")}</span>
+          <a href={ISSUES} target="_blank" rel="noreferrer">
+            {t("notice.report")}
+          </a>
+        </div>
         <Show when={section() === "servers"}>
           <header class="topbar">
             <h1 class="pixel">Shulker</h1>
